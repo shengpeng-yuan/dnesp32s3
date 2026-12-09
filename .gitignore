@@ -61,6 +61,12 @@ venv/
 .venv/
 env/
 
+# 本项目额外忽略
+.component_cache/
+.ccache/
+backup/
+build_log.txt
+
 # Language Servers
 .clangd/
 .ccls-cache/

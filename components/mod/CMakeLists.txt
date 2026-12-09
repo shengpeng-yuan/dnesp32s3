@@ -1,4 +1,4 @@
-set(src_dirs 
+set(src_dirs
     src)
 
 set(inc_dirs
@@ -6,7 +6,9 @@ set(inc_dirs
 
 set(requires
     driver
-    BSP)
+    fatfs
+    esp_timer
+    BSP
+    LVGL)
 
 idf_component_register(SRC_DIRS ${src_dirs} INCLUDE_DIRS ${inc_dirs} REQUIRES ${requires})
-

@@ -752,8 +752,8 @@ static void net_start_httpd(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = 12;
-    config.stack_size = 4096;
-    config.max_open_sockets = 1;
+    config.stack_size = 6144;
+    config.max_open_sockets = 4;
     config.lru_purge_enable = true;
 
     if (httpd_start(&s_httpd, &config) != ESP_OK)

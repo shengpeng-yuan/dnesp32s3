@@ -1420,6 +1420,10 @@ static void ui_handle_remote(const ui_rc_msg_t *msg)
             }
             break;
 
+        case MOD_UI_RC_REFRESH:
+            ui_render_page();
+            break;
+
         default:
             break;
     }

@@ -368,6 +368,15 @@ static const char *s_html_page =
     "<div class=\"card\"><b>音乐文件 (/music)</b><ul id=\"list\"></ul>"
     "<input type=\"file\" id=\"f\"><button onclick=\"up()\">上传到 /music</button>"
     "<div id=\"up\" class=\"small\"></div></div>"
+    "<div class=\"card\"><b>设置</b>"
+    "<div>音量 <button onclick=\"stepVol(-5)\">-</button><span id=\"sv\"></span>"
+    "<button onclick=\"stepVol(5)\">+</button></div>"
+    "<div>播放模式 <button onclick=\"nextMode()\"><span id=\"smode\"></span></button></div>"
+    "<div>主题 <button onclick=\"tog('theme')\"><span id=\"stheme\"></span></button></div>"
+    "<div>自动主题 <button onclick=\"tog('auto')\"><span id=\"sauto\"></span></button></div>"
+    "<div>摇一摇切歌 <button onclick=\"tog('shake')\"><span id=\"sshake\"></span></button></div>"
+    "<div>按键提示音 <button onclick=\"tog('beep')\"><span id=\"sbeep\"></span></button></div>"
+    "</div>"
     "<div class=\"card\"><b>WiFi 设置</b><div class=\"small\">当前: <span id=\"wifi\"></span></div>"
     "<input type=\"text\" id=\"ssid\" placeholder=\"WiFi 名称\">"
     "<input type=\"password\" id=\"pass\" placeholder=\"WiFi 密码\">"
@@ -394,8 +403,21 @@ static const char *s_html_page =
     "fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
     "body:'ssid='+encodeURIComponent(s)+'&pass='+encodeURIComponent(p)}).then(r=>r.text()).then(t=>alert(t))}"
     "function status(){fetch('/status').then(r=>r.json()).then(j=>{"
+    "S.vol=j.vol;S.mode=j.mode;S.theme=j.theme;S.auto=j.auto;S.shake=j.shake;S.beep=j.beep;"
     "document.getElementById('st').innerText='状态: '+j.state+'  曲目: '+j.song+'  音量: '+j.vol;"
-    "document.getElementById('wifi').innerText=j.ip+' ('+(j.sta?'STA':'AP')+')'})}"
+    "document.getElementById('wifi').innerText=j.ip+' ('+(j.sta?'STA':'AP')+')';"
+    "document.getElementById('sv').innerText=j.vol;"
+    "document.getElementById('smode').innerText=['列表循环','单曲循环','随机播放'][j.mode]||'-';"
+    "document.getElementById('stheme').innerText=j.theme?'亮色':'暗色';"
+    "document.getElementById('sauto').innerText=j.auto?'开':'关';"
+    "document.getElementById('sshake').innerText=j.shake?'开':'关';"
+    "document.getElementById('sbeep').innerText=j.beep?'开':'关';"
+    "})}"
+    "let S={vol:0,mode:0,theme:0,auto:0,shake:0,beep:0};"
+    "function setSet(k,v){fetch('/set?k='+k+'&v='+v).then(status)}"
+    "function tog(k){setSet(k,S[k]?0:1)}"
+    "function nextMode(){setSet('mode',((S.mode||0)+1)%3)}"
+    "function stepVol(d){let v=(S.vol||0)+d;if(v<0)v=0;if(v>30)v=30;setSet('vol',v)}"
     "load();status();setInterval(status,3000);"
     "</script></body></html>";
 
@@ -407,7 +429,7 @@ static esp_err_t http_root(httpd_req_t *req)
 
 static esp_err_t http_status(httpd_req_t *req)
 {
-    char json[320];
+    char json[448];
     char song[MOD_FILE_NAME_LEN] = "";
     const char *path = mod_audio_current_path();
     const char *slash = path ? strrchr(path, '/') : NULL;
@@ -432,10 +454,16 @@ static esp_err_t http_status(httpd_req_t *req)
 
     int pos = 0;
     pos = buf_appendf(json, sizeof(json), pos,
-                      "{\"state\":\"%s\",\"song\":\"%.80s\",\"vol\":%d,\"ip\":\"%s\",\"sta\":%s,\"sd\":%s}",
+                      "{\"state\":\"%s\",\"song\":\"%.80s\",\"vol\":%d,\"ip\":\"%s\",\"sta\":%s,\"sd\":%s,"
+                      "\"mode\":%d,\"theme\":%d,\"auto\":%d,\"shake\":%d,\"beep\":%d}",
                       state_str, song[0] ? song : "-", mod_audio_volume(), s_ip,
                       s_sta_connected ? "true" : "false",
-                      mod_storage_is_mounted() ? "true" : "false");
+                      mod_storage_is_mounted() ? "true" : "false",
+                      mod_settings_get()->play_mode,
+                      mod_settings_get()->theme,
+                      mod_settings_get()->auto_theme,
+                      mod_settings_get()->shake_next,
+                      mod_settings_get()->key_beep);
 
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, json, pos);
@@ -748,6 +776,72 @@ static esp_err_t http_wifi(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t http_set(httpd_req_t *req)
+{
+    char key[16] = {0};
+    char val[8] = {0};
+    mod_settings_t *cfg = mod_settings_get();
+
+    if (!query_get(req, "k", key, sizeof(key)))
+    {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "k");
+    }
+
+    query_get(req, "v", val, sizeof(val));
+    int v = atoi(val);
+
+    if (strcmp(key, "beep") == 0)
+    {
+        cfg->key_beep = v ? 1 : 0;
+    }
+    else if (strcmp(key, "shake") == 0)
+    {
+        cfg->shake_next = v ? 1 : 0;
+    }
+    else if (strcmp(key, "auto") == 0)
+    {
+        cfg->auto_theme = v ? 1 : 0;
+    }
+    else if (strcmp(key, "theme") == 0)
+    {
+        cfg->theme = v ? 1 : 0;
+        cfg->auto_theme = 0;
+    }
+    else if (strcmp(key, "mode") == 0)
+    {
+        if (v < 0)
+        {
+            v = 0;
+        }
+
+        cfg->play_mode = (uint8_t)(v % 3);
+    }
+    else if (strcmp(key, "vol") == 0)
+    {
+        if (v < 0)
+        {
+            v = 0;
+        }
+
+        if (v > 30)
+        {
+            v = 30;
+        }
+
+        cfg->volume = (uint8_t)v;
+        mod_audio_set_volume((uint8_t)v);
+    }
+    else
+    {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "key");
+    }
+
+    mod_settings_save();
+    mod_ui_remote(MOD_UI_RC_REFRESH);
+
+    return httpd_resp_sendstr(req, "OK");
+}
+
 static void net_start_httpd(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -767,6 +861,7 @@ static void net_start_httpd(void)
         { .uri = "/status",   .method = HTTP_GET,  .handler = http_status },
         { .uri = "/files",    .method = HTTP_GET,  .handler = http_files },
         { .uri = "/api",      .method = HTTP_GET,  .handler = http_api },
+        { .uri = "/set",      .method = HTTP_GET,  .handler = http_set },
         { .uri = "/play",     .method = HTTP_GET,  .handler = http_play },
         { .uri = "/delete",   .method = HTTP_GET,  .handler = http_delete },
         { .uri = "/download", .method = HTTP_GET,  .handler = http_download },

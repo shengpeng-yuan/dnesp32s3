@@ -1,6 +1,7 @@
 #include "mod_settings.h"
 #include "24cxx.h"
 #include "esp_log.h"
+#include <stddef.h>
 #include <string.h>
 
 #define SETTINGS_TAG        "mod_settings"
@@ -45,7 +46,7 @@ void mod_settings_init(void)
     at24cxx_read(SETTINGS_EE_ADDR, (uint8_t *)&tmp, sizeof(tmp));
 
     if (tmp.magic != SETTINGS_MAGIC ||
-        tmp.crc != settings_crc16((const uint8_t *)&tmp, sizeof(tmp) - sizeof(tmp.crc)) ||
+        tmp.crc != settings_crc16((const uint8_t *)&tmp, offsetof(mod_settings_t, crc)) ||
         tmp.volume > 30 || tmp.play_mode > MOD_PLAY_MODE_SHUFFLE)
     {
         ESP_LOGW(SETTINGS_TAG, "no valid settings in eeprom, load defaults");
@@ -66,7 +67,7 @@ mod_settings_t *mod_settings_get(void)
 void mod_settings_save(void)
 {
     s_settings.magic = SETTINGS_MAGIC;
-    s_settings.crc = settings_crc16((const uint8_t *)&s_settings, sizeof(s_settings) - sizeof(s_settings.crc));
+    s_settings.crc = settings_crc16((const uint8_t *)&s_settings, offsetof(mod_settings_t, crc));
     at24cxx_write(SETTINGS_EE_ADDR, (uint8_t *)&s_settings, sizeof(s_settings));
 }
 

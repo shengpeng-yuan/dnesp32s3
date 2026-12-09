@@ -12,6 +12,7 @@ typedef enum
     MOD_UI_RC_VOL_DOWN,
     MOD_UI_RC_REC_TOGGLE,
     MOD_UI_RC_PLAY_FILE,
+    MOD_UI_RC_REFRESH,
 } mod_ui_rc_t;
 
 void mod_ui_init(void);

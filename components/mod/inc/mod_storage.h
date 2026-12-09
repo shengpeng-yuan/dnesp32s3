@@ -35,4 +35,7 @@ bool mod_storage_mkdir(const char *path);
 /* 生成录音文件名：0:/record/REC_YYYYMMDD_HHMMSS.wav，返回完整路径 */
 void mod_storage_new_record_path(char *path, uint32_t len);
 
+/* 生成照片文件名：0:/photo/IMG_YYYYMMDD_HHMMSS.jpg */
+void mod_storage_new_photo_path(char *path, uint32_t len);
+
 #endif /* __MOD_STORAGE_H__ */

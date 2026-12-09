@@ -15,15 +15,17 @@
 #include "mod_net.h"
 #include "mod_ble.h"
 #include "mod_usb.h"
+#include "mod_photo.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
 
 #include "lvgl.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
-
-#include <stdio.h>
-#include <string.h>
 
 LV_FONT_DECLARE(lv_font_simsun_16_cjk);
 LV_FONT_DECLARE(lv_font_montserrat_14);
@@ -74,6 +76,11 @@ static int s_music_num = 0;
 static mod_file_t s_rec[MOD_FILE_MAX_NUM];
 static int s_rec_num = 0;
 
+static mod_file_t s_photo_files[32];
+static int s_photo_count = 0;
+static int s_photo_sel = 0;
+static bool s_photo_viewing = false;
+
 static int s_play_index = -1;
 static play_src_t s_play_src = PLAY_SRC_NONE;
 static char s_playing_name[MOD_FILE_NAME_LEN] = {0};
@@ -94,6 +101,8 @@ static lv_obj_t *s_active_list = NULL;
 static int *s_active_sel = NULL;
 
 static bool s_settings_dirty = false;
+
+static void ui_render_page(void);
 
 typedef struct
 {
@@ -658,16 +667,88 @@ static void page_settings_build(void)
 /* 页面：相册（M5 实现，先占位）                                       */
 /* ------------------------------------------------------------------ */
 
+static void photo_scan(void)
+{
+    mod_file_t tmp[16];
+    int n;
+
+    s_photo_count = 0;
+
+    n = mod_storage_scan_photo(tmp, 16);
+
+    for (int i = 0; i < n && s_photo_count < 32; i++)
+    {
+        const char *dot = strrchr(tmp[i].name, '.');
+
+        if (dot != NULL && (strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0))
+        {
+            s_photo_files[s_photo_count++] = tmp[i];
+        }
+    }
+
+    n = mod_storage_scan_picture(tmp, 16);
+
+    for (int i = 0; i < n && s_photo_count < 32; i++)
+    {
+        const char *dot = strrchr(tmp[i].name, '.');
+
+        if (dot != NULL && (strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0))
+        {
+            s_photo_files[s_photo_count++] = tmp[i];
+        }
+    }
+}
+
+static void photo_view_step(int delta)
+{
+    if (s_photo_count <= 0)
+    {
+        return;
+    }
+
+    int idx = s_photo_sel - 1 + delta;
+
+    if (idx < 0)
+    {
+        idx = s_photo_count - 1;
+    }
+
+    if (idx >= s_photo_count)
+    {
+        idx = 0;
+    }
+
+    s_photo_sel = idx + 1;
+
+    if (mod_photo_display_jpg(s_photo_files[idx].path) != ESP_OK)
+    {
+        s_photo_viewing = false;
+        ui_render_page();
+    }
+}
+
 static void page_photo_build(void)
 {
-    lv_obj_t *card = lv_obj_create(s_content);
-    lv_obj_set_size(card, UI_SCR_W - 16, UI_CONTENT_H - 16);
-    lv_obj_set_pos(card, 8, 8);
-    ui_style_card(card);
+    photo_scan();
 
-    lv_obj_t *label = ui_label_create(card, "相册 / 拍照\n\nM5 阶段实现：\n· 浏览 SD 卡图片\n· 摄像头预览与拍照\n· 红外遥控");
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(label);
+    if (s_photo_sel > s_photo_count)
+    {
+        s_photo_sel = 0;
+    }
+
+    lv_obj_t *list = ui_list_create();
+
+    ui_list_add_row(list, "拍摄新照片");
+
+    for (int i = 0; i < s_photo_count; i++)
+    {
+        ui_list_add_row(list, s_photo_files[i].name);
+    }
+
+    s_active_list = list;
+    s_active_sel = &s_photo_sel;
+    list_highlight(list, s_photo_sel);
+    ui_hint_line("OK 拍照/查看   ↑↓ 选择   BACK 返回");
 }
 
 static void page_net_build(void)
@@ -765,6 +846,7 @@ static void ui_render_page(void)
     s_active_list = NULL;
     s_active_sel = NULL;
 
+    lv_obj_invalidate(s_scr);
     lv_obj_clean(s_content);
 
     switch (s_page)
@@ -958,6 +1040,10 @@ static void ui_handle_list_move(int delta)
     {
         count = s_rec_num;
     }
+    else if (s_page == PAGE_PHOTO)
+    {
+        count = s_photo_count + 1;
+    }
 
     if (count <= 0)
     {
@@ -1136,6 +1222,77 @@ static void ui_handle_key(const mod_key_evt_t *evt)
             break;
 
         case PAGE_PHOTO:
+            if (evt->type == MOD_KEY_EVT_SHORT)
+            {
+                if (evt->key == MOD_KEY_UP)
+                {
+                    if (s_photo_viewing)
+                    {
+                        photo_view_step(-1);
+                    }
+                    else
+                    {
+                        ui_handle_list_move(-1);
+                    }
+                }
+
+                if (evt->key == MOD_KEY_DOWN)
+                {
+                    if (s_photo_viewing)
+                    {
+                        photo_view_step(1);
+                    }
+                    else
+                    {
+                        ui_handle_list_move(1);
+                    }
+                }
+
+                if (evt->key == MOD_KEY_OK && !s_photo_viewing)
+                {
+                    if (s_photo_sel == 0)
+                    {
+                        char path[MOD_FILE_PATH_LEN] = {0};
+                        mod_storage_new_photo_path(path, sizeof(path));
+
+                        if (mod_photo_capture(path))
+                        {
+                            mod_sensor_beep(50);
+                            mod_photo_camera_release();
+                            s_photo_sel = 1;
+                        }
+                        else
+                        {
+                            mod_sensor_beep(200);
+                        }
+
+                        ui_render_page();
+                    }
+                    else if (s_photo_sel <= s_photo_count)
+                    {
+                        if (mod_photo_display_jpg(s_photo_files[s_photo_sel - 1].path) == ESP_OK)
+                        {
+                            s_photo_viewing = true;
+                        }
+                    }
+                }
+
+                if (evt->key == MOD_KEY_BACK)
+                {
+                    if (s_photo_viewing)
+                    {
+                        s_photo_viewing = false;
+                        ui_render_page();
+                    }
+                    else
+                    {
+                        mod_photo_camera_release();
+                        ui_goto(PAGE_MENU);
+                    }
+                }
+            }
+            break;
+
         case PAGE_NET:
         case PAGE_ABOUT:
             if (evt->type == MOD_KEY_EVT_SHORT && evt->key == MOD_KEY_BACK)

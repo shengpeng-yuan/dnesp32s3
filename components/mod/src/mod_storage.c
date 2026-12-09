@@ -203,6 +203,42 @@ bool mod_storage_mkdir(const char *path)
     return f_mkdir(path) == FR_OK;
 }
 
+void mod_storage_new_photo_path(char *path, uint32_t len)
+{
+    if (path == NULL || len == 0)
+    {
+        return;
+    }
+
+    rtc_get_time();
+
+    snprintf(path, len, MOD_PHOTO_DIR "/IMG_%04d%02d%02d_%02d%02d%02d.jpg",
+             calendar.year, calendar.month, calendar.date,
+             calendar.hour, calendar.min, calendar.sec);
+
+    if (mod_storage_exist(path))
+    {
+        char base[MOD_FILE_PATH_LEN];
+        snprintf(base, sizeof(base), "%s", path);
+        char *dot = strrchr(base, '.');
+
+        if (dot != NULL)
+        {
+            *dot = '\0';
+        }
+
+        for (int i = 1; i < 100; i++)
+        {
+            snprintf(path, len, "%s_%02d.jpg", base, i);
+
+            if (!mod_storage_exist(path))
+            {
+                break;
+            }
+        }
+    }
+}
+
 void mod_storage_new_record_path(char *path, uint32_t len)
 {
     if (path == NULL || len == 0)

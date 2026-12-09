@@ -20,7 +20,8 @@ typedef struct
     uint8_t         theme;          /* 0: 暗色 1: 亮色 */
     uint8_t         auto_theme;     /* 1: 根据环境光自动切换主题 */
     uint8_t         shake_next;     /* 1: 摇一摇切歌 */
-    uint8_t         reserved[3];
+    uint8_t         key_beep;       /* 1: 按键提示音 */
+    uint8_t         reserved[2];
     uint16_t        crc;
 } mod_settings_t;
 

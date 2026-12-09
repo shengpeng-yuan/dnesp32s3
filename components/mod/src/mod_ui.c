@@ -619,7 +619,11 @@ static void settings_toggle(int idx)
             cfg->shake_next = !cfg->shake_next;
             break;
 
-        case 5:     /* 恢复默认 */
+        case 5:     /* 按键提示音 */
+            cfg->key_beep = !cfg->key_beep;
+            break;
+
+        case 6:     /* 恢复默认 */
             mod_settings_reset();
             mod_audio_set_volume(cfg->volume);
             break;
@@ -652,6 +656,9 @@ static void page_settings_build(void)
     ui_list_add_row(list, buf);
 
     snprintf(buf, sizeof(buf), "Shake Next       %s", cfg->shake_next ? "On" : "Off");
+    ui_list_add_row(list, buf);
+
+    snprintf(buf, sizeof(buf), "Key Beep         %s", cfg->key_beep ? "On" : "Off");
     ui_list_add_row(list, buf);
 
     ui_list_add_row(list, "Reset Defaults");
@@ -1433,7 +1440,11 @@ static void ui_task(void *arg)
     {
         if (mod_input_get(&evt, 0))
         {
-            mod_sensor_beep(15);
+            if (mod_settings_get()->key_beep)
+            {
+                mod_sensor_beep(15);
+            }
+
             ui_handle_key(&evt);
         }
 

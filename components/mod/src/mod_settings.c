@@ -35,6 +35,7 @@ static void settings_defaults(void)
     s_settings.theme      = 0;
     s_settings.auto_theme = 0;
     s_settings.shake_next = 1;
+    s_settings.key_beep   = 1;
 }
 
 void mod_settings_init(void)

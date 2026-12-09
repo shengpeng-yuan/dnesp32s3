@@ -27,8 +27,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 
-LV_FONT_DECLARE(lv_font_simsun_16_cjk);
-LV_FONT_DECLARE(lv_font_montserrat_14);
+LV_FONT_DECLARE(lv_font_montserrat_18);
 
 #define UI_TAG              "mod_ui"
 #define UI_SCR_W            320
@@ -143,7 +142,7 @@ static lv_color_t col_accent(void)
 
 static void ui_set_font(lv_obj_t *obj)
 {
-    lv_obj_set_style_text_font(obj, &lv_font_simsun_16_cjk, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(obj, &lv_font_montserrat_18, LV_PART_MAIN | LV_STATE_DEFAULT);
 }
 
 static lv_obj_t *ui_label_create(lv_obj_t *parent, const char *text)
@@ -228,16 +227,16 @@ static void ui_status_refresh(void)
 
     switch (s_page)
     {
-        case PAGE_MENU:     title = "ESP32-S3 随身听"; break;
-        case PAGE_MUSIC:    title = "音乐库"; break;
-        case PAGE_PLAYER:   title = "正在播放"; break;
-        case PAGE_RECORDER: title = "录音笔"; break;
-        case PAGE_RECLIST:  title = "录音文件"; break;
-        case PAGE_SETTINGS: title = "设置"; break;
-        case PAGE_PHOTO:    title = "相册"; break;
-        case PAGE_NET:      title = "无线连接"; break;
-        case PAGE_USB:      title = "USB 模式"; break;
-        case PAGE_ABOUT:    title = "关于本机"; break;
+        case PAGE_MENU:     title = "ESP32-S3 Music Player"; break;
+        case PAGE_MUSIC:    title = "Music"; break;
+        case PAGE_PLAYER:   title = "Now Playing"; break;
+        case PAGE_RECORDER: title = "Recorder"; break;
+        case PAGE_RECLIST:  title = "Recordings"; break;
+        case PAGE_SETTINGS: title = "Settings"; break;
+        case PAGE_PHOTO:    title = "Photos"; break;
+        case PAGE_NET:      title = "Wireless"; break;
+        case PAGE_USB:      title = "USB Mode"; break;
+        case PAGE_ABOUT:    title = "About"; break;
     }
 
     lv_label_set_text(s_title_label, title);
@@ -346,13 +345,13 @@ static void ui_hint_line(const char *text)
 /* ------------------------------------------------------------------ */
 
 static const char *s_menu_items[] = {
-    "音乐播放",
-    "录音笔",
-    "相册 / 拍照",
-    "USB 模式",
-    "无线连接",
-    "设置",
-    "关于本机",
+    "Music Player",
+    "Recorder",
+    "Photos / Camera",
+    "USB Mode",
+    "Wireless",
+    "Settings",
+    "About",
 };
 
 static void page_menu_build(void)
@@ -367,7 +366,7 @@ static void page_menu_build(void)
     s_active_list = list;
     s_active_sel = &s_menu_sel;
     list_highlight(list, s_menu_sel);
-    ui_hint_line("↑↓ 选择    OK 进入    BOOT 播放");
+    ui_hint_line("UP/DOWN Select   OK Enter   BOOT Play");
 }
 
 /* ------------------------------------------------------------------ */
@@ -392,8 +391,8 @@ static void page_music_build(void)
 
     if (s_music_num == 0)
     {
-        ui_list_add_row(list, "SD 卡 /music 目录为空");
-        ui_hint_line("请把 .wav / .mp3 放到 /music 目录");
+        ui_list_add_row(list, "SD card /music is empty");
+        ui_hint_line("Put .wav / .mp3 files into /music");
     }
     else
     {
@@ -402,7 +401,7 @@ static void page_music_build(void)
             ui_list_add_row(list, s_music[i].name);
         }
 
-        ui_hint_line("↑↓ 选择    OK 播放    BACK 返回");
+        ui_hint_line("UP/DOWN Select   OK Play   BACK Return");
     }
 
     s_active_list = list;
@@ -421,7 +420,7 @@ static void player_refresh(void)
         return;
     }
 
-    lv_label_set_text(s_player_title, s_playing_name[0] ? s_playing_name : "未在播放");
+    lv_label_set_text(s_player_title, s_playing_name[0] ? s_playing_name : "Nothing playing");
 
     uint32_t pos = mod_audio_pos_sec();
     uint32_t total = mod_audio_total_sec();
@@ -442,10 +441,10 @@ static void player_refresh(void)
 
     switch (mod_audio_state())
     {
-        case MOD_AUDIO_PLAYING:   lv_label_set_text(s_player_state, "播放中"); break;
-        case MOD_AUDIO_PAUSED:    lv_label_set_text(s_player_state, "已暂停"); break;
-        case MOD_AUDIO_RECORDING: lv_label_set_text(s_player_state, "录音中"); break;
-        default:                  lv_label_set_text(s_player_state, "已停止"); break;
+        case MOD_AUDIO_PLAYING:   lv_label_set_text(s_player_state, "Playing"); break;
+        case MOD_AUDIO_PAUSED:    lv_label_set_text(s_player_state, "Paused"); break;
+        case MOD_AUDIO_RECORDING: lv_label_set_text(s_player_state, "Recording"); break;
+        default:                  lv_label_set_text(s_player_state, "Stopped"); break;
     }
 }
 
@@ -487,10 +486,10 @@ static void page_player_build(void)
     lv_obj_set_style_text_color(s_player_time, col_dim(), 0);
 
     lv_obj_t *vol = ui_label_create(s_content, "");
-    lv_label_set_text_fmt(vol, "音量 %d", mod_audio_volume());
+    lv_label_set_text_fmt(vol, "Vol %d", mod_audio_volume());
     lv_obj_set_pos(vol, 136, 108);
 
-    ui_hint_line("OK 播放/暂停   ↑↓ 切歌   长按↑↓ 音量");
+    ui_hint_line("OK Play/Pause   UP/DOWN Track   Hold Vol");
 
     player_refresh();
 }
@@ -521,7 +520,7 @@ static void recorder_refresh(void)
     else
     {
         lv_label_set_text(s_rec_time, "00:00");
-        lv_label_set_text(s_rec_state, "待机");
+        lv_label_set_text(s_rec_state, "Standby");
         lv_obj_set_style_text_color(s_rec_state, col_dim(), 0);
         lv_label_set_text(s_rec_file, mod_audio_last_record_path());
     }
@@ -538,7 +537,7 @@ static void page_recorder_build(void)
     lv_obj_align(s_rec_state, LV_ALIGN_TOP_MID, 0, 0);
 
     s_rec_time = ui_label_create(card, "");
-    lv_obj_set_style_text_font(s_rec_time, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(s_rec_time, &lv_font_montserrat_18, 0);
     lv_obj_set_style_text_color(s_rec_time, col_text(), 0);
     lv_obj_align(s_rec_time, LV_ALIGN_CENTER, 0, 6);
 
@@ -548,7 +547,7 @@ static void page_recorder_build(void)
     lv_obj_set_style_text_color(s_rec_file, col_dim(), 0);
     lv_obj_align(s_rec_file, LV_ALIGN_BOTTOM_MID, 0, 0);
 
-    ui_hint_line("OK 开始 / 停止录音    BACK 返回");
+    ui_hint_line("OK Start/Stop   BACK Return");
 
     recorder_refresh();
 }
@@ -570,8 +569,8 @@ static void page_reclist_build(void)
 
     if (s_rec_num == 0)
     {
-        ui_list_add_row(list, "还没有录音文件");
-        ui_hint_line("返回录音笔开始录音");
+        ui_list_add_row(list, "No recordings yet");
+        ui_hint_line("Go to Recorder to make one");
     }
     else
     {
@@ -580,7 +579,7 @@ static void page_reclist_build(void)
             ui_list_add_row(list, s_rec[i].name);
         }
 
-        ui_hint_line("OK 回放    长按 OK 删除    BACK 返回");
+        ui_hint_line("OK Play   Hold OK Delete   BACK Return");
     }
 
     s_active_list = list;
@@ -640,27 +639,27 @@ static void page_settings_build(void)
 
     lv_obj_t *list = ui_list_create();
 
-    snprintf(buf, sizeof(buf), "音量            %d", cfg->volume);
+    snprintf(buf, sizeof(buf), "Volume           %d", cfg->volume);
     ui_list_add_row(list, buf);
 
-    snprintf(buf, sizeof(buf), "播放模式        %s", mod_settings_play_mode_name(cfg->play_mode));
+    snprintf(buf, sizeof(buf), "Play Mode        %s", mod_settings_play_mode_name(cfg->play_mode));
     ui_list_add_row(list, buf);
 
-    snprintf(buf, sizeof(buf), "主题            %s", cfg->theme ? "亮色" : "暗色");
+    snprintf(buf, sizeof(buf), "Theme            %s", cfg->theme ? "Light" : "Dark");
     ui_list_add_row(list, buf);
 
-    snprintf(buf, sizeof(buf), "自动主题        %s", cfg->auto_theme ? "开" : "关");
+    snprintf(buf, sizeof(buf), "Auto Theme       %s", cfg->auto_theme ? "On" : "Off");
     ui_list_add_row(list, buf);
 
-    snprintf(buf, sizeof(buf), "摇一摇切歌      %s", cfg->shake_next ? "开" : "关");
+    snprintf(buf, sizeof(buf), "Shake Next       %s", cfg->shake_next ? "On" : "Off");
     ui_list_add_row(list, buf);
 
-    ui_list_add_row(list, "恢复默认设置");
+    ui_list_add_row(list, "Reset Defaults");
 
     s_active_list = list;
     s_active_sel = &s_set_sel;
     list_highlight(list, s_set_sel);
-    ui_hint_line("↑↓ 选择    OK 修改    BACK 返回");
+    ui_hint_line("UP/DOWN Select   OK Change   BACK Return");
 }
 
 /* ------------------------------------------------------------------ */
@@ -738,7 +737,7 @@ static void page_photo_build(void)
 
     lv_obj_t *list = ui_list_create();
 
-    ui_list_add_row(list, "拍摄新照片");
+    ui_list_add_row(list, "Take Photo");
 
     for (int i = 0; i < s_photo_count; i++)
     {
@@ -748,7 +747,7 @@ static void page_photo_build(void)
     s_active_list = list;
     s_active_sel = &s_photo_sel;
     list_highlight(list, s_photo_sel);
-    ui_hint_line("OK 拍照/查看   ↑↓ 选择   BACK 返回");
+    ui_hint_line("OK Shoot/View   UP/DOWN Select   BACK Return");
 }
 
 static void page_net_build(void)
@@ -761,12 +760,12 @@ static void page_net_build(void)
     ui_style_card(card);
 
     snprintf(buf, sizeof(buf),
-             "WiFi: %s\nIP: %s\nAP: %s  密码: 12345678\n"
-             "浏览器打开: http://%s/\n\n"
-             "BLE 名称: %s\n"
-             "手机 BLE 串口可发送命令:\n"
+             "WiFi: %s\nIP: %s\nAP: %s  Pass: 12345678\n"
+             "Open: http://%s/\n\n"
+             "BLE: %s\n"
+             "Send over BLE UART:\n"
              "pp / next / prev / vol+ / vol- / rec",
-             mod_net_sta_connected() ? "已连接路由器" : "热点模式",
+             mod_net_sta_connected() ? "STA connected" : "SoftAP mode",
              mod_net_ip(),
              mod_net_ap_ssid(),
              mod_net_ip(),
@@ -787,8 +786,8 @@ static void usb_refresh_status(void)
     }
 
     lv_label_set_text_fmt(s_usb_status,
-                          "USB %s\n\n电脑上会出现 U 盘\n\n按 BACK 安全退出\n并重新挂载 TF 卡",
-                          mod_usb_mounted() ? "已连接" : "等待连接");
+                          "USB %s\n\nOpen the USB drive on PC\n\nPress BACK to exit\nand remount SD card",
+                          mod_usb_mounted() ? "Connected" : "Waiting");
 }
 
 static void page_usb_build(void)
@@ -813,13 +812,13 @@ static void page_about_build(void)
     ui_style_card(card);
 
     lv_obj_t *label = ui_label_create(card,
-                                      "ESP32-S3 随身听\n"
-                                      "硬件：正点原子 DNESP32S3\n"
-                                      "屏幕：2.4寸 SPI LCD 320x240\n"
-                                      "音频：ES8388 + I2S\n"
-                                      "存储：TF 卡 (FATFS)\n"
-                                      "界面：LVGL 8.3\n"
-                                      "按键：KEY0~3 + BOOT");
+                                      "ESP32-S3 Music Player\n"
+                                      "Board: ALIENTEK DNESP32S3\n"
+                                      "LCD: 2.4 inch SPI 320x240\n"
+                                      "Audio: ES8388 + I2S\n"
+                                      "Storage: TF card (FATFS)\n"
+                                      "GUI: LVGL 8.3\n"
+                                      "Keys: KEY0-3 + BOOT");
     lv_obj_set_style_text_line_space(label, 4, 0);
     lv_obj_center(label);
 }

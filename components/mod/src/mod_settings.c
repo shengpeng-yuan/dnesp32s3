@@ -79,9 +79,9 @@ const char *mod_settings_play_mode_name(uint8_t mode)
 {
     switch (mode)
     {
-        case MOD_PLAY_MODE_LIST:    return "列表循环";
-        case MOD_PLAY_MODE_SINGLE:  return "单曲循环";
-        case MOD_PLAY_MODE_SHUFFLE: return "随机播放";
-        default:                    return "未知";
+        case MOD_PLAY_MODE_LIST:    return "List Loop";
+        case MOD_PLAY_MODE_SINGLE:  return "Single Loop";
+        case MOD_PLAY_MODE_SHUFFLE: return "Shuffle";
+        default:                    return "Unknown";
     }
 }

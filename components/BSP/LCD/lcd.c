@@ -696,42 +696,29 @@ void lcd_show_string(uint16_t x, uint16_t y, uint16_t width, uint16_t height, ui
  */
 void lcd_color_fill(uint16_t sx,uint16_t sy,uint16_t ex,uint16_t ey,uint16_t *color)
 {
-    uint16_t i = 0;
-    uint32_t size = 0, size_remain = 0;
-
-    size = (ex - sx + 1) * (ey - sy + 1) * 2;
-
-    if(size > LCD_BUF_SIZE)
-    {
-        size_remain = size - LCD_BUF_SIZE;
-        size = LCD_BUF_SIZE;
-    }
+    uint32_t total_pixels = (uint32_t)(ex - sx + 1) * (ey - sy + 1);
+    uint32_t done = 0;
+    uint32_t chunk_pixels = LCD_BUF_SIZE / 2;
 
     lcd_set_window(sx, sy, ex, ey);
 
-    while(1)
+    while (done < total_pixels)
     {
-        for (i = 0; i < size / 2; i++)
+        uint32_t n = total_pixels - done;
+
+        if (n > chunk_pixels)
         {
-            lcd_buf[2 * i] = color[i] >> 8;
-            lcd_buf[2 * i + 1] = color[i];
+            n = chunk_pixels;
         }
 
-        lcd_write_data(lcd_buf, size);
-
-        if (size_remain == 0)
-            break;
-
-        if (size_remain > LCD_BUF_SIZE)
+        for (uint32_t i = 0; i < n; i++)
         {
-            size_remain = size_remain - LCD_BUF_SIZE;
+            lcd_buf[2 * i]     = color[done + i] >> 8;
+            lcd_buf[2 * i + 1] = color[done + i];
         }
 
-        else
-        {
-            size = size_remain;
-            size_remain = 0;
-        }
+        lcd_write_data(lcd_buf, n * 2);
+        done += n;
     }
 }
 

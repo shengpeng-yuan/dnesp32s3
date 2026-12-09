@@ -65,6 +65,8 @@ typedef struct
     uint16_t          sample_rate;
     uint16_t          channels;
     uint16_t          bits;
+    uint16_t          audio_format;
+    uint8_t          *stereo_buf;
 
     /* MP3 信息 */
     HMP3Decoder       decoder;
@@ -160,9 +162,12 @@ static void audio_apply_output(void)
 
 static void audio_start_stream(void)
 {
+    uint8_t i2s_bits = (s_ctx.bits == 24) ? 24 : 16;
+
     i2s_trx_stop();
     audio_apply_output();
-    i2s_set_samplerate_bits_sample(s_ctx.sample_rate, I2S_BITS_PER_SAMPLE_16BIT);
+    es8388_sai_cfg(0, (i2s_bits == 24) ? 0 : 3);
+    i2s_set_samplerate_bits_sample(s_ctx.sample_rate, i2s_bits);
     i2s_trx_start();
 }
 
@@ -209,6 +214,7 @@ static bool wav_parse(FIL *file)
             s_ctx.byte_rate   = (uint32_t)fmt[8] | ((uint32_t)fmt[9] << 8) |
                                 ((uint32_t)fmt[10] << 16) | ((uint32_t)fmt[11] << 24);
             s_ctx.bits        = (uint16_t)(fmt[14] | (fmt[15] << 8));
+            s_ctx.audio_format = (uint16_t)(fmt[0] | (fmt[1] << 8));
             got_fmt = true;
 
             if (size > want)
@@ -246,9 +252,21 @@ static bool audio_begin_wav(void)
         return false;
     }
 
-    if (s_ctx.bits != 16 || s_ctx.sample_rate < 8000 || s_ctx.byte_rate == 0)
+    ESP_LOGI(AUDIO_TAG, "wav: fmt=%u ch=%u rate=%u bits=%u",
+             s_ctx.audio_format, s_ctx.channels, s_ctx.sample_rate, s_ctx.bits);
+
+    if (s_ctx.audio_format != 1)
     {
-        ESP_LOGE(AUDIO_TAG, "unsupported wav: %d bit %d Hz", s_ctx.bits, s_ctx.sample_rate);
+        ESP_LOGE(AUDIO_TAG, "unsupported wav format: %u", s_ctx.audio_format);
+        return false;
+    }
+
+    if ((s_ctx.bits != 16 && s_ctx.bits != 24 && s_ctx.bits != 32) ||
+        (s_ctx.channels != 1 && s_ctx.channels != 2) ||
+        s_ctx.sample_rate < 8000 || s_ctx.byte_rate == 0)
+    {
+        ESP_LOGE(AUDIO_TAG, "unsupported wav: %u ch %u bit %u Hz",
+                 s_ctx.channels, s_ctx.bits, s_ctx.sample_rate);
         return false;
     }
 
@@ -336,9 +354,72 @@ static void audio_feed_wav(void)
         return;
     }
 
-    while (written < br)
+    uint8_t *out = s_ctx.buf;
+    uint32_t out_len = br;
+
+    /* 单声道 -> 双声道；32bit -> 16bit（取高 16 位） */
+    if (s_ctx.bits == 32)
     {
-        size_t n = i2s_tx_write(s_ctx.buf + written, br - written);
+        uint32_t samples = br / 4;
+
+        if (s_ctx.channels == 1)
+        {
+            for (uint32_t i = 0; i < samples; i++)
+            {
+                s_ctx.stereo_buf[4 * i]     = s_ctx.buf[4 * i + 2];
+                s_ctx.stereo_buf[4 * i + 1] = s_ctx.buf[4 * i + 3];
+                s_ctx.stereo_buf[4 * i + 2] = s_ctx.buf[4 * i + 2];
+                s_ctx.stereo_buf[4 * i + 3] = s_ctx.buf[4 * i + 3];
+            }
+
+            out_len = samples * 4;
+        }
+        else
+        {
+            for (uint32_t i = 0; i < samples; i++)
+            {
+                s_ctx.stereo_buf[2 * i]     = s_ctx.buf[4 * i + 2];
+                s_ctx.stereo_buf[2 * i + 1] = s_ctx.buf[4 * i + 3];
+            }
+
+            out_len = samples * 2;
+        }
+
+        out = s_ctx.stereo_buf;
+    }
+    else if (s_ctx.channels == 1)
+    {
+        if (s_ctx.bits == 16)
+        {
+            uint32_t samples = br / 2;
+
+            for (uint32_t i = 0; i < samples; i++)
+            {
+                memcpy(s_ctx.stereo_buf + 4 * i, s_ctx.buf + 2 * i, 2);
+                memcpy(s_ctx.stereo_buf + 4 * i + 2, s_ctx.buf + 2 * i, 2);
+            }
+
+            out_len = samples * 4;
+        }
+        else
+        {
+            uint32_t samples = br / 3;
+
+            for (uint32_t i = 0; i < samples; i++)
+            {
+                memcpy(s_ctx.stereo_buf + 6 * i, s_ctx.buf + 3 * i, 3);
+                memcpy(s_ctx.stereo_buf + 6 * i + 3, s_ctx.buf + 3 * i, 3);
+            }
+
+            out_len = samples * 6;
+        }
+
+        out = s_ctx.stereo_buf;
+    }
+
+    while (written < out_len)
+    {
+        size_t n = i2s_tx_write(out + written, out_len - written);
 
         if (n == 0)
         {
@@ -348,7 +429,7 @@ static void audio_feed_wav(void)
         written += n;
     }
 
-    s_ctx.played_bytes += written;
+    s_ctx.played_bytes += br;
 
     if (s_ctx.played_bytes >= s_ctx.data_size)
     {
@@ -637,8 +718,14 @@ bool mod_audio_init(void)
     s_ctx.volume = mod_settings_get()->volume;
     s_ctx.state = MOD_AUDIO_IDLE;
     s_ctx.buf = malloc(AUDIO_CHUNK_SIZE);                 /* SD/SPI DMA 使用内部 RAM */
+    s_ctx.stereo_buf = heap_caps_malloc(AUDIO_CHUNK_SIZE * 2, MALLOC_CAP_SPIRAM);
     s_ctx.mp3_in = heap_caps_malloc(AUDIO_MP3_IN_SIZE, MALLOC_CAP_SPIRAM);   /* 仅 CPU 访问，放 PSRAM */
     s_ctx.pcm = heap_caps_malloc(MAX_NCHAN * MAX_NSAMP * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+
+    if (s_ctx.stereo_buf == NULL)
+    {
+        s_ctx.stereo_buf = malloc(AUDIO_CHUNK_SIZE * 2);
+    }
 
     if (s_ctx.mp3_in == NULL)
     {
@@ -650,7 +737,8 @@ bool mod_audio_init(void)
         s_ctx.pcm = malloc(MAX_NCHAN * MAX_NSAMP * sizeof(int16_t));
     }
 
-    if (s_ctx.buf == NULL || s_ctx.mp3_in == NULL || s_ctx.pcm == NULL)
+    if (s_ctx.buf == NULL || s_ctx.stereo_buf == NULL ||
+        s_ctx.mp3_in == NULL || s_ctx.pcm == NULL)
     {
         ESP_LOGE(AUDIO_TAG, "buffer alloc failed");
         return false;
@@ -664,7 +752,7 @@ bool mod_audio_init(void)
         return false;
     }
 
-    xTaskCreate(audio_task, "mod_audio", 6144, NULL, AUDIO_TASK_PRIO, NULL);
+    xTaskCreate(audio_task, "mod_audio", 8192, NULL, AUDIO_TASK_PRIO, NULL);
 
     return true;
 }

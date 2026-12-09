@@ -145,6 +145,22 @@ static void ui_set_font(lv_obj_t *obj)
     lv_obj_set_style_text_font(obj, &lv_font_montserrat_18, LV_PART_MAIN | LV_STATE_DEFAULT);
 }
 
+static void ui_safe_text(char *dst, size_t dst_len, const char *src)
+{
+    size_t i = 0;
+
+    if (src != NULL)
+    {
+        for (; src[i] != '\0' && i + 1 < dst_len; i++)
+        {
+            unsigned char c = (unsigned char)src[i];
+            dst[i] = (c >= 0x20 && c < 0x7F) ? (char)c : '?';
+        }
+    }
+
+    dst[i] = '\0';
+}
+
 static lv_obj_t *ui_label_create(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *label = lv_label_create(parent);
@@ -398,7 +414,9 @@ static void page_music_build(void)
     {
         for (int i = 0; i < s_music_num; i++)
         {
-            ui_list_add_row(list, s_music[i].name);
+            char disp[MOD_FILE_NAME_LEN];
+            ui_safe_text(disp, sizeof(disp), s_music[i].name);
+            ui_list_add_row(list, disp);
         }
 
         ui_hint_line("UP/DOWN Select   OK Play   BACK Return");
@@ -515,14 +533,18 @@ static void recorder_refresh(void)
                               (unsigned long)(sec / 60), (unsigned long)(sec % 60));
         lv_label_set_text(s_rec_state, "● REC");
         lv_obj_set_style_text_color(s_rec_state, lv_color_hex(0xEB5757), 0);
-        lv_label_set_text(s_rec_file, mod_audio_current_path());
+        char disp[MOD_FILE_PATH_LEN];
+        ui_safe_text(disp, sizeof(disp), mod_audio_current_path());
+        lv_label_set_text(s_rec_file, disp);
     }
     else
     {
         lv_label_set_text(s_rec_time, "00:00");
         lv_label_set_text(s_rec_state, "Standby");
         lv_obj_set_style_text_color(s_rec_state, col_dim(), 0);
-        lv_label_set_text(s_rec_file, mod_audio_last_record_path());
+        char disp[MOD_FILE_PATH_LEN];
+        ui_safe_text(disp, sizeof(disp), mod_audio_last_record_path());
+        lv_label_set_text(s_rec_file, disp);
     }
 }
 
@@ -576,7 +598,9 @@ static void page_reclist_build(void)
     {
         for (int i = 0; i < s_rec_num; i++)
         {
-            ui_list_add_row(list, s_rec[i].name);
+            char disp[MOD_FILE_NAME_LEN];
+            ui_safe_text(disp, sizeof(disp), s_rec[i].name);
+            ui_list_add_row(list, disp);
         }
 
         ui_hint_line("OK Play   Hold OK Delete   BACK Return");
@@ -748,7 +772,9 @@ static void page_photo_build(void)
 
     for (int i = 0; i < s_photo_count; i++)
     {
-        ui_list_add_row(list, s_photo_files[i].name);
+        char disp[MOD_FILE_NAME_LEN];
+        ui_safe_text(disp, sizeof(disp), s_photo_files[i].name);
+        ui_list_add_row(list, disp);
     }
 
     s_active_list = list;
@@ -895,7 +921,7 @@ static void ui_play_music_index(int index)
     s_music_sel = index;
     s_play_index = index;
     s_play_src = PLAY_SRC_MUSIC;
-    snprintf(s_playing_name, sizeof(s_playing_name), "%s", s_music[index].name);
+    ui_safe_text(s_playing_name, sizeof(s_playing_name), s_music[index].name);
     mod_audio_play(s_music[index].path);
 }
 
@@ -909,7 +935,7 @@ static void ui_play_record_index(int index)
     s_rec_sel = index;
     s_play_index = index;
     s_play_src = PLAY_SRC_RECORD;
-    snprintf(s_playing_name, sizeof(s_playing_name), "%s", s_rec[index].name);
+    ui_safe_text(s_playing_name, sizeof(s_playing_name), s_rec[index].name);
     mod_audio_play(s_rec[index].path);
 }
 
@@ -1517,7 +1543,7 @@ void mod_ui_init(void)
 
     s_rc_queue = xQueueCreate(8, sizeof(ui_rc_msg_t));
 
-    xTaskCreate(ui_task, "mod_ui", 6144, NULL, 3, NULL);
+    xTaskCreate(ui_task, "mod_ui", 8192, NULL, 3, NULL);
 }
 
 bool mod_ui_remote(mod_ui_rc_t cmd)

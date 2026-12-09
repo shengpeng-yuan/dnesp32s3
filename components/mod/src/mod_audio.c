@@ -1,6 +1,7 @@
 #include "mod_audio.h"
 #include "mod_settings.h"
 #include "mod_storage.h"
+#include "mod_usb.h"
 
 #include "es8388.h"
 #include "i2s.h"
@@ -660,7 +661,7 @@ bool mod_audio_init(void)
 
 bool mod_audio_play(const char *path)
 {
-    if (path == NULL)
+    if (path == NULL || mod_usb_active())
     {
         return false;
     }
@@ -684,6 +685,11 @@ void mod_audio_stop(void)
 
 bool mod_audio_record_start(void)
 {
+    if (mod_usb_active())
+    {
+        return false;
+    }
+
     return audio_send(CMD_REC_START, NULL, 0);
 }
 

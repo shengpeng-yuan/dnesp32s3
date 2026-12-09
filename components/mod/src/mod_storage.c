@@ -1,4 +1,5 @@
 #include "mod_storage.h"
+#include "mod_usb.h"
 #include "spi_sdcard.h"
 #include "exfuns.h"
 #include "esp_rtc.h"
@@ -95,6 +96,11 @@ static int storage_scan_dir(const char *dir_path, const char *const *exts, mod_f
         return 0;
     }
 
+    if (mod_usb_active())
+    {
+        return 0;
+    }
+
     res = f_opendir(&dir, dir_path);
 
     if (res != FR_OK)
@@ -167,7 +173,7 @@ int mod_storage_scan_photo(mod_file_t *files, int max_num)
 
 bool mod_storage_delete(const char *path)
 {
-    if (!s_mounted || path == NULL)
+    if (!s_mounted || path == NULL || mod_usb_active())
     {
         return false;
     }
@@ -179,7 +185,7 @@ bool mod_storage_exist(const char *path)
 {
     FILINFO info;
 
-    if (!s_mounted || path == NULL)
+    if (!s_mounted || path == NULL || mod_usb_active())
     {
         return false;
     }

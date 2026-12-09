@@ -14,6 +14,7 @@
 #include "ap3216c.h"
 #include "mod_net.h"
 #include "mod_ble.h"
+#include "mod_usb.h"
 
 #include "lvgl.h"
 #include "esp_timer.h"
@@ -44,6 +45,7 @@ typedef enum
     PAGE_SETTINGS,
     PAGE_PHOTO,
     PAGE_NET,
+    PAGE_USB,
     PAGE_ABOUT,
 } ui_page_t;
 
@@ -225,6 +227,7 @@ static void ui_status_refresh(void)
         case PAGE_SETTINGS: title = "设置"; break;
         case PAGE_PHOTO:    title = "相册"; break;
         case PAGE_NET:      title = "无线连接"; break;
+        case PAGE_USB:      title = "USB 模式"; break;
         case PAGE_ABOUT:    title = "关于本机"; break;
     }
 
@@ -337,6 +340,7 @@ static const char *s_menu_items[] = {
     "音乐播放",
     "录音笔",
     "相册 / 拍照",
+    "USB 模式",
     "无线连接",
     "设置",
     "关于本机",
@@ -692,6 +696,34 @@ static void page_net_build(void)
     lv_obj_set_style_text_line_space(label, 3, 0);
 }
 
+static lv_obj_t *s_usb_status = NULL;
+
+static void usb_refresh_status(void)
+{
+    if (s_usb_status == NULL)
+    {
+        return;
+    }
+
+    lv_label_set_text_fmt(s_usb_status,
+                          "USB %s\n\n电脑上会出现 U 盘\n\n按 BACK 安全退出\n并重新挂载 TF 卡",
+                          mod_usb_mounted() ? "已连接" : "等待连接");
+}
+
+static void page_usb_build(void)
+{
+    lv_obj_t *card = lv_obj_create(s_content);
+    lv_obj_set_size(card, UI_SCR_W - 16, UI_CONTENT_H - 16);
+    lv_obj_set_pos(card, 8, 8);
+    ui_style_card(card);
+
+    s_usb_status = ui_label_create(card, "");
+    lv_obj_set_style_text_align(s_usb_status, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(s_usb_status);
+
+    usb_refresh_status();
+}
+
 static void page_about_build(void)
 {
     lv_obj_t *card = lv_obj_create(s_content);
@@ -729,6 +761,7 @@ static void ui_render_page(void)
     s_rec_time = NULL;
     s_rec_state = NULL;
     s_rec_file = NULL;
+    s_usb_status = NULL;
     s_active_list = NULL;
     s_active_sel = NULL;
 
@@ -744,6 +777,7 @@ static void ui_render_page(void)
         case PAGE_SETTINGS: page_settings_build(); break;
         case PAGE_PHOTO:    page_photo_build(); break;
         case PAGE_NET:      page_net_build(); break;
+        case PAGE_USB:      page_usb_build(); break;
         case PAGE_ABOUT:    page_about_build(); break;
         default:            break;
     }
@@ -962,8 +996,14 @@ static void ui_handle_key(const mod_key_evt_t *evt)
                         case 0: ui_goto(PAGE_MUSIC); break;
                         case 1: ui_goto(PAGE_RECORDER); break;
                         case 2: ui_goto(PAGE_PHOTO); break;
-                        case 3: ui_goto(PAGE_NET); break;
-                        case 4: ui_goto(PAGE_SETTINGS); break;
+                        case 3:
+                            if (mod_usb_enter())
+                            {
+                                ui_goto(PAGE_USB);
+                            }
+                            break;
+                        case 4: ui_goto(PAGE_NET); break;
+                        case 5: ui_goto(PAGE_SETTINGS); break;
                         default: ui_goto(PAGE_ABOUT); break;
                     }
                 }
@@ -1087,6 +1127,14 @@ static void ui_handle_key(const mod_key_evt_t *evt)
             }
             break;
 
+        case PAGE_USB:
+            if (evt->type == MOD_KEY_EVT_SHORT && evt->key == MOD_KEY_BACK)
+            {
+                mod_usb_exit();
+                ui_goto(PAGE_MENU);
+            }
+            break;
+
         case PAGE_PHOTO:
         case PAGE_NET:
         case PAGE_ABOUT:
@@ -1116,6 +1164,10 @@ static void ui_periodic_refresh(void)
     else if (s_page == PAGE_RECORDER)
     {
         recorder_refresh();
+    }
+    else if (s_page == PAGE_USB)
+    {
+        usb_refresh_status();
     }
 
     /* 自动主题：根据环境光照度切换亮/暗主题 */

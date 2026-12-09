@@ -3,6 +3,7 @@
 #include "mod_audio.h"
 #include "mod_storage.h"
 #include "mod_settings.h"
+#include "mod_usb.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -151,6 +152,12 @@ static bool build_path(const char *dir, const char *name, char *path, size_t len
     strcat(path, name);
 
     return true;
+}
+
+static esp_err_t http_reply_usb_busy(httpd_req_t *req)
+{
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    return httpd_resp_sendstr(req, "device is in usb mode");
 }
 
 static void net_set_timezone(void)
@@ -424,6 +431,13 @@ static esp_err_t http_files(httpd_req_t *req)
     mod_file_t *files = malloc(sizeof(mod_file_t) * 16);
     int count = 0;
 
+    if (mod_usb_active())
+    {
+        free(json);
+        free(files);
+        return http_reply_usb_busy(req);
+    }
+
     if (json == NULL || files == NULL)
     {
         free(json);
@@ -492,6 +506,11 @@ static esp_err_t http_play(httpd_req_t *req)
 {
     char name[MOD_FILE_NAME_LEN] = {0};
 
+    if (mod_usb_active())
+    {
+        return http_reply_usb_busy(req);
+    }
+
     if (!query_get(req, "f", name, sizeof(name)) || !name_ok(name))
     {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "f");
@@ -509,6 +528,11 @@ static esp_err_t http_delete(httpd_req_t *req)
 
     query_get(req, "dir", dir, sizeof(dir));
     query_get(req, "f", name, sizeof(name));
+
+    if (mod_usb_active())
+    {
+        return http_reply_usb_busy(req);
+    }
 
     if (!build_path(dir, name, path, sizeof(path)))
     {
@@ -531,6 +555,11 @@ static esp_err_t http_download(httpd_req_t *req)
 
     query_get(req, "dir", dir, sizeof(dir));
     query_get(req, "f", name, sizeof(name));
+
+    if (mod_usb_active())
+    {
+        return http_reply_usb_busy(req);
+    }
 
     if (!build_path(dir, name, path, sizeof(path)) || f_stat(path, &info) != FR_OK)
     {
@@ -587,6 +616,11 @@ static esp_err_t http_upload(httpd_req_t *req)
 
     query_get(req, "dir", dir, sizeof(dir));
     query_get(req, "f", name, sizeof(name));
+
+    if (mod_usb_active())
+    {
+        return http_reply_usb_busy(req);
+    }
 
     if (!build_path(dir, name, path, sizeof(path)))
     {

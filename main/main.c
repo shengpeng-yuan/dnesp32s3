@@ -25,6 +25,7 @@
 #include "mod_sensor.h"
 #include "mod_net.h"
 #include "mod_ble.h"
+#include "mod_usb.h"
 #include "mod_ui.h"
 
 i2c_obj_t i2c0_master;
@@ -86,6 +87,7 @@ void app_main(void)
     mod_audio_init();
     mod_input_init();
     mod_sensor_init();
+    mod_usb_init();
     mod_net_init();
     mod_ble_init();
 

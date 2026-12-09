@@ -15,6 +15,7 @@ set(requires
     esp_http_server
     bt
     lwip
+    sdmmc
     BSP
     LVGL)
 

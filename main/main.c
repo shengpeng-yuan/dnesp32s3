@@ -3,6 +3,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "esp_system.h"
+#include "esp_log.h"
 
 #include "iic.h"
 #include "spi.h"
@@ -33,6 +35,8 @@ i2c_obj_t i2c0_master;
 void app_main(void)
 {
     esp_err_t ret;
+
+    ESP_LOGW("main", "boot: reset reason = %d", (int)esp_reset_reason());
 
     ret = nvs_flash_init();
 

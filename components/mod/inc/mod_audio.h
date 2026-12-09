@@ -28,6 +28,9 @@ mod_audio_state_t mod_audio_state(void);
 void mod_audio_set_volume(uint8_t vol);
 uint8_t mod_audio_volume(void);
 
+/* 按设置里的 audio_out 切换耳机/喇叭通道，立即生效 */
+void mod_audio_apply_output_route(void);
+
 uint32_t mod_audio_pos_sec(void);
 uint32_t mod_audio_total_sec(void);
 uint32_t mod_audio_record_sec(void);

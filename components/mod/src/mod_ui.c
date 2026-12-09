@@ -15,6 +15,7 @@
 #include "mod_net.h"
 #include "mod_ble.h"
 #include "mod_usb.h"
+#include "mod_uac.h"
 #include "mod_photo.h"
 
 #include <stdio.h>
@@ -630,26 +631,32 @@ static void settings_toggle(int idx)
             cfg->play_mode = (cfg->play_mode + 1) % 3;
             break;
 
-        case 2:     /* 主题 */
+        case 2:     /* 音频输出通道 */
+            cfg->audio_out = (cfg->audio_out + 1) % 3;
+            mod_audio_apply_output_route();
+            break;
+
+        case 3:     /* 主题 */
             cfg->theme = !cfg->theme;
             cfg->auto_theme = 0;
             break;
 
-        case 3:     /* 自动主题 */
+        case 4:     /* 自动主题 */
             cfg->auto_theme = !cfg->auto_theme;
             break;
 
-        case 4:     /* 摇一摇切歌 */
+        case 5:     /* 摇一摇切歌 */
             cfg->shake_next = !cfg->shake_next;
             break;
 
-        case 5:     /* 按键提示音 */
+        case 6:     /* 按键提示音 */
             cfg->key_beep = !cfg->key_beep;
             break;
 
-        case 6:     /* 恢复默认 */
+        case 7:     /* 恢复默认 */
             mod_settings_reset();
             mod_audio_set_volume(cfg->volume);
+            mod_audio_apply_output_route();
             break;
 
         default:
@@ -671,6 +678,9 @@ static void page_settings_build(void)
     ui_list_add_row(list, buf);
 
     snprintf(buf, sizeof(buf), "Play Mode        %s", mod_settings_play_mode_name(cfg->play_mode));
+    ui_list_add_row(list, buf);
+
+    snprintf(buf, sizeof(buf), "Output           %s", mod_settings_audio_out_name(cfg->audio_out));
     ui_list_add_row(list, buf);
 
     snprintf(buf, sizeof(buf), "Theme            %s", cfg->theme ? "Light" : "Dark");
@@ -810,11 +820,21 @@ static void page_net_build(void)
 }
 
 static lv_obj_t *s_usb_status = NULL;
+static int s_usb_mode_sel = 0;              /* 0=U盘 1=USB 声卡 */
+static bool s_usb_running = false;          /* 已进入某种 USB 模式 */
 
 static void usb_refresh_status(void)
 {
     if (s_usb_status == NULL)
     {
+        return;
+    }
+
+    if (s_usb_running && mod_uac_active())
+    {
+        lv_label_set_text_fmt(s_usb_status,
+                              "USB Sound Card\n\n%s\n\nPlay audio on PC\n\nPress BACK to exit",
+                              mod_uac_mounted() ? "Connected" : "Waiting for PC");
         return;
     }
 
@@ -825,16 +845,31 @@ static void usb_refresh_status(void)
 
 static void page_usb_build(void)
 {
-    lv_obj_t *card = lv_obj_create(s_content);
-    lv_obj_set_size(card, UI_SCR_W - 16, UI_CONTENT_H - 16);
-    lv_obj_set_pos(card, 8, 8);
-    ui_style_card(card);
+    s_usb_status = NULL;
 
-    s_usb_status = ui_label_create(card, "");
-    lv_obj_set_style_text_align(s_usb_status, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(s_usb_status);
+    if (s_usb_running)
+    {
+        lv_obj_t *card = lv_obj_create(s_content);
+        lv_obj_set_size(card, UI_SCR_W - 16, UI_CONTENT_H - 16);
+        lv_obj_set_pos(card, 8, 8);
+        ui_style_card(card);
 
-    usb_refresh_status();
+        s_usb_status = ui_label_create(card, "");
+        lv_obj_set_style_text_align(s_usb_status, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(s_usb_status);
+
+        usb_refresh_status();
+        return;
+    }
+
+    lv_obj_t *list = ui_list_create();
+    ui_list_add_row(list, "U Disk (Mass Storage)");
+    ui_list_add_row(list, "USB Sound Card");
+
+    s_active_list = list;
+    s_active_sel = &s_usb_mode_sel;
+    list_highlight(list, s_usb_mode_sel);
+    ui_hint_line("UP/DOWN Select   OK Enter   BACK Return");
 }
 
 static void page_about_build(void)
@@ -1132,10 +1167,9 @@ static void ui_handle_key(const mod_key_evt_t *evt)
                         case 1: ui_goto(PAGE_RECORDER); break;
                         case 2: ui_goto(PAGE_PHOTO); break;
                         case 3:
-                            if (mod_usb_enter())
-                            {
-                                ui_goto(PAGE_USB);
-                            }
+                            s_usb_mode_sel = 0;
+                            s_usb_running = false;
+                            ui_goto(PAGE_USB);
                             break;
                         case 4: ui_goto(PAGE_NET); break;
                         case 5: ui_goto(PAGE_SETTINGS); break;
@@ -1258,9 +1292,48 @@ static void ui_handle_key(const mod_key_evt_t *evt)
             break;
 
         case PAGE_USB:
-            if (evt->type == MOD_KEY_EVT_SHORT && evt->key == MOD_KEY_BACK)
+            if (s_usb_running)
             {
-                mod_usb_exit();
+                if (evt->type == MOD_KEY_EVT_SHORT && evt->key == MOD_KEY_BACK)
+                {
+                    if (mod_uac_active())
+                    {
+                        mod_uac_exit();
+                    }
+                    else
+                    {
+                        mod_usb_exit();
+                    }
+
+                    s_usb_running = false;
+                    s_usb_status = NULL;
+                    ui_goto(PAGE_MENU);
+                }
+                break;
+            }
+
+            if (evt->type != MOD_KEY_EVT_SHORT)
+            {
+                break;
+            }
+
+            if (evt->key == MOD_KEY_UP)     ui_handle_list_move(-1);
+            if (evt->key == MOD_KEY_DOWN)   ui_handle_list_move(1);
+
+            if (evt->key == MOD_KEY_OK)
+            {
+                bool ok = (s_usb_mode_sel == 0) ? mod_usb_enter() : mod_uac_enter();
+
+                if (ok)
+                {
+                    s_usb_running = true;
+                    s_usb_status = NULL;
+                    ui_render_page();
+                }
+            }
+
+            if (evt->key == MOD_KEY_BACK)
+            {
                 ui_goto(PAGE_MENU);
             }
             break;
@@ -1366,7 +1439,7 @@ static void ui_periodic_refresh(void)
     {
         recorder_refresh();
     }
-    else if (s_page == PAGE_USB)
+    else if (s_page == PAGE_USB && s_usb_running)
     {
         usb_refresh_status();
     }

@@ -372,6 +372,7 @@ static const char *s_html_page =
     "<div>音量 <button onclick=\"stepVol(-5)\">-</button><span id=\"sv\"></span>"
     "<button onclick=\"stepVol(5)\">+</button></div>"
     "<div>播放模式 <button onclick=\"nextMode()\"><span id=\"smode\"></span></button></div>"
+    "<div>输出通道 <button onclick=\"nextOut()\"><span id=\"sout\"></span></button></div>"
     "<div>主题 <button onclick=\"tog('theme')\"><span id=\"stheme\"></span></button></div>"
     "<div>自动主题 <button onclick=\"tog('auto')\"><span id=\"sauto\"></span></button></div>"
     "<div>摇一摇切歌 <button onclick=\"tog('shake')\"><span id=\"sshake\"></span></button></div>"
@@ -403,20 +404,22 @@ static const char *s_html_page =
     "fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
     "body:'ssid='+encodeURIComponent(s)+'&pass='+encodeURIComponent(p)}).then(r=>r.text()).then(t=>alert(t))}"
     "function status(){fetch('/status').then(r=>r.json()).then(j=>{"
-    "S.vol=j.vol;S.mode=j.mode;S.theme=j.theme;S.auto=j.auto;S.shake=j.shake;S.beep=j.beep;"
+    "S.vol=j.vol;S.mode=j.mode;S.theme=j.theme;S.auto=j.auto;S.shake=j.shake;S.beep=j.beep;S.out=j.out;"
     "document.getElementById('st').innerText='状态: '+j.state+'  曲目: '+j.song+'  音量: '+j.vol;"
     "document.getElementById('wifi').innerText=j.ip+' ('+(j.sta?'STA':'AP')+')';"
     "document.getElementById('sv').innerText=j.vol;"
     "document.getElementById('smode').innerText=['列表循环','单曲循环','随机播放'][j.mode]||'-';"
+    "document.getElementById('sout').innerText=['喇叭','耳机','两者'][j.out]||'-';"
     "document.getElementById('stheme').innerText=j.theme?'亮色':'暗色';"
     "document.getElementById('sauto').innerText=j.auto?'开':'关';"
     "document.getElementById('sshake').innerText=j.shake?'开':'关';"
     "document.getElementById('sbeep').innerText=j.beep?'开':'关';"
     "})}"
-    "let S={vol:0,mode:0,theme:0,auto:0,shake:0,beep:0};"
+    "let S={vol:0,mode:0,theme:0,auto:0,shake:0,beep:0,out:0};"
     "function setSet(k,v){fetch('/set?k='+k+'&v='+v).then(status)}"
     "function tog(k){setSet(k,S[k]?0:1)}"
     "function nextMode(){setSet('mode',((S.mode||0)+1)%3)}"
+    "function nextOut(){setSet('out',((S.out||0)+1)%3)}"
     "function stepVol(d){let v=(S.vol||0)+d;if(v<0)v=0;if(v>30)v=30;setSet('vol',v)}"
     "load();status();setInterval(status,3000);"
     "</script></body></html>";
@@ -429,7 +432,7 @@ static esp_err_t http_root(httpd_req_t *req)
 
 static esp_err_t http_status(httpd_req_t *req)
 {
-    char json[448];
+    char json[512];
     char song[MOD_FILE_NAME_LEN] = "";
     const char *path = mod_audio_current_path();
     const char *slash = path ? strrchr(path, '/') : NULL;
@@ -455,7 +458,7 @@ static esp_err_t http_status(httpd_req_t *req)
     int pos = 0;
     pos = buf_appendf(json, sizeof(json), pos,
                       "{\"state\":\"%s\",\"song\":\"%.80s\",\"vol\":%d,\"ip\":\"%s\",\"sta\":%s,\"sd\":%s,"
-                      "\"mode\":%d,\"theme\":%d,\"auto\":%d,\"shake\":%d,\"beep\":%d}",
+                      "\"mode\":%d,\"theme\":%d,\"auto\":%d,\"shake\":%d,\"beep\":%d,\"out\":%d}",
                       state_str, song[0] ? song : "-", mod_audio_volume(), s_ip,
                       s_sta_connected ? "true" : "false",
                       mod_storage_is_mounted() ? "true" : "false",
@@ -463,7 +466,8 @@ static esp_err_t http_status(httpd_req_t *req)
                       mod_settings_get()->theme,
                       mod_settings_get()->auto_theme,
                       mod_settings_get()->shake_next,
-                      mod_settings_get()->key_beep);
+                      mod_settings_get()->key_beep,
+                      mod_settings_get()->audio_out);
 
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, json, pos);
@@ -815,6 +819,16 @@ static esp_err_t http_set(httpd_req_t *req)
         }
 
         cfg->play_mode = (uint8_t)(v % 3);
+    }
+    else if (strcmp(key, "out") == 0)
+    {
+        if (v < 0)
+        {
+            v = 0;
+        }
+
+        cfg->audio_out = (uint8_t)(v % 3);
+        mod_audio_apply_output_route();
     }
     else if (strcmp(key, "vol") == 0)
     {

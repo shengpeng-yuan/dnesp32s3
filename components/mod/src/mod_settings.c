@@ -37,6 +37,7 @@ static void settings_defaults(void)
     s_settings.auto_theme = 0;
     s_settings.shake_next = 1;
     s_settings.key_beep   = 1;
+    s_settings.audio_out  = MOD_AUDIO_OUT_BOTH;
 }
 
 void mod_settings_init(void)
@@ -47,7 +48,8 @@ void mod_settings_init(void)
 
     if (tmp.magic != SETTINGS_MAGIC ||
         tmp.crc != settings_crc16((const uint8_t *)&tmp, offsetof(mod_settings_t, crc)) ||
-        tmp.volume > 30 || tmp.play_mode > MOD_PLAY_MODE_SHUFFLE)
+        tmp.volume > 30 || tmp.play_mode > MOD_PLAY_MODE_SHUFFLE ||
+        tmp.audio_out > MOD_AUDIO_OUT_BOTH)
     {
         ESP_LOGW(SETTINGS_TAG, "no valid settings in eeprom, load defaults");
         settings_defaults();
@@ -85,5 +87,16 @@ const char *mod_settings_play_mode_name(uint8_t mode)
         case MOD_PLAY_MODE_SINGLE:  return "Single Loop";
         case MOD_PLAY_MODE_SHUFFLE: return "Shuffle";
         default:                    return "Unknown";
+    }
+}
+
+const char *mod_settings_audio_out_name(uint8_t out)
+{
+    switch (out)
+    {
+        case MOD_AUDIO_OUT_SPEAKER:   return "Speaker";
+        case MOD_AUDIO_OUT_HEADPHONE: return "Headphone";
+        case MOD_AUDIO_OUT_BOTH:      return "Both";
+        default:                      return "Unknown";
     }
 }

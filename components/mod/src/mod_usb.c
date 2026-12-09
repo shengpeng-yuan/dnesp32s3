@@ -1,5 +1,6 @@
 #include "mod_usb.h"
 #include "mod_audio.h"
+#include "mod_uac.h"
 
 #include "spi_sdcard.h"
 #include "sdmmc_cmd.h"
@@ -189,6 +190,12 @@ void mod_usb_init(void)
 
 bool mod_usb_enter(void)
 {
+    if (mod_uac_active())
+    {
+        ESP_LOGW(USB_TAG, "usb sound card mode is active");
+        return false;
+    }
+
     if (card == NULL)
     {
         ESP_LOGE(USB_TAG, "no sd card");

@@ -260,7 +260,16 @@ static void net_event_handler(void *arg, esp_event_base_t base, int32_t id, void
     }
 }
 
-static void wifi_start_ap(void)
+#define WIFI_CHECK(expr)                                                        \
+    do {                                                                        \
+        esp_err_t err_ = (expr);                                                \
+        if (err_ != ESP_OK) {                                                   \
+            ESP_LOGE(NET_TAG, #expr " failed: %d", err_);                      \
+            return false;                                                       \
+        }                                                                       \
+    } while (0)
+
+static bool wifi_start_ap(void)
 {
     wifi_config_t ap_cfg;
 
@@ -272,15 +281,17 @@ static void wifi_start_ap(void)
     ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
     ap_cfg.ap.channel = 1;
 
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    WIFI_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    WIFI_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
+    WIFI_CHECK(esp_wifi_start());
 
-    snprintf(s_ip, sizeof(s_ip), "192.168.4.1");
+    strncpy(s_ip, "192.168.4.1", sizeof(s_ip) - 1);
     ESP_LOGI(NET_TAG, "softap started: %s", AP_SSID);
+
+    return true;
 }
 
-static void wifi_start(void)
+static bool wifi_start(void)
 {
     char ssid[33] = {0};
     char pass[65] = {0};
@@ -288,10 +299,16 @@ static void wifi_start(void)
     s_wifi_events = xEventGroupCreate();
 
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&init_cfg));
+    esp_err_t err = esp_wifi_init(&init_cfg);
 
-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, net_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, net_event_handler, NULL));
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(NET_TAG, "esp_wifi_init failed: %d, wifi disabled", err);
+        return false;
+    }
+
+    WIFI_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, net_event_handler, NULL));
+    WIFI_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, net_event_handler, NULL));
 
     if (wifi_load_cred(ssid, sizeof(ssid), pass, sizeof(pass)))
     {
@@ -302,9 +319,9 @@ static void wifi_start(void)
         strncpy((char *)sta_cfg.sta.password, pass, sizeof(sta_cfg.sta.password) - 1);
         sta_cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
 
-        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
-        ESP_ERROR_CHECK(esp_wifi_start());
+        WIFI_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        WIFI_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
+        WIFI_CHECK(esp_wifi_start());
 
         EventBits_t bits = xEventGroupWaitBits(s_wifi_events,
                                                WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
@@ -312,14 +329,14 @@ static void wifi_start(void)
 
         if ((bits & WIFI_CONNECTED_BIT) != 0)
         {
-            return;
+            return true;
         }
 
         ESP_LOGW(NET_TAG, "sta connect failed, fallback to softap");
         esp_wifi_stop();
     }
 
-    wifi_start_ap();
+    return wifi_start_ap();
 }
 
 /* ------------------------------------------------------------------ */
@@ -735,7 +752,8 @@ static void net_start_httpd(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = 12;
-    config.stack_size = 8192;
+    config.stack_size = 4096;
+    config.max_open_sockets = 1;
     config.lru_purge_enable = true;
 
     if (httpd_start(&s_httpd, &config) != ESP_OK)
@@ -773,8 +791,15 @@ void mod_net_init(void)
     esp_netif_create_default_wifi_ap();
 
     net_set_timezone();
-    wifi_start();
-    net_start_httpd();
+
+    if (wifi_start())
+    {
+        net_start_httpd();
+    }
+    else
+    {
+        ESP_LOGE(NET_TAG, "wifi unavailable, web server disabled");
+    }
 }
 
 bool mod_net_sta_connected(void)

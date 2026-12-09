@@ -636,9 +636,19 @@ bool mod_audio_init(void)
     memset(&s_ctx, 0, sizeof(s_ctx));
     s_ctx.volume = mod_settings_get()->volume;
     s_ctx.state = MOD_AUDIO_IDLE;
-    s_ctx.buf = malloc(AUDIO_CHUNK_SIZE);
-    s_ctx.mp3_in = malloc(AUDIO_MP3_IN_SIZE);
-    s_ctx.pcm = malloc(MAX_NCHAN * MAX_NSAMP * sizeof(int16_t));
+    s_ctx.buf = malloc(AUDIO_CHUNK_SIZE);                 /* SD/SPI DMA 使用内部 RAM */
+    s_ctx.mp3_in = heap_caps_malloc(AUDIO_MP3_IN_SIZE, MALLOC_CAP_SPIRAM);   /* 仅 CPU 访问，放 PSRAM */
+    s_ctx.pcm = heap_caps_malloc(MAX_NCHAN * MAX_NSAMP * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+
+    if (s_ctx.mp3_in == NULL)
+    {
+        s_ctx.mp3_in = malloc(AUDIO_MP3_IN_SIZE);
+    }
+
+    if (s_ctx.pcm == NULL)
+    {
+        s_ctx.pcm = malloc(MAX_NCHAN * MAX_NSAMP * sizeof(int16_t));
+    }
 
     if (s_ctx.buf == NULL || s_ctx.mp3_in == NULL || s_ctx.pcm == NULL)
     {

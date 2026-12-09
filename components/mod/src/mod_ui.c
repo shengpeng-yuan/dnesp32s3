@@ -76,7 +76,7 @@ static int s_music_num = 0;
 static mod_file_t s_rec[MOD_FILE_MAX_NUM];
 static int s_rec_num = 0;
 
-static mod_file_t s_photo_files[32];
+static mod_file_t s_photo_files[8];
 static int s_photo_count = 0;
 static int s_photo_sel = 0;
 static bool s_photo_viewing = false;
@@ -676,7 +676,7 @@ static void photo_scan(void)
 
     n = mod_storage_scan_photo(tmp, 16);
 
-    for (int i = 0; i < n && s_photo_count < 32; i++)
+    for (int i = 0; i < n && s_photo_count < (int)(sizeof(s_photo_files) / sizeof(s_photo_files[0])); i++)
     {
         const char *dot = strrchr(tmp[i].name, '.');
 
@@ -688,7 +688,7 @@ static void photo_scan(void)
 
     n = mod_storage_scan_picture(tmp, 16);
 
-    for (int i = 0; i < n && s_photo_count < 32; i++)
+    for (int i = 0; i < n && s_photo_count < (int)(sizeof(s_photo_files) / sizeof(s_photo_files[0])); i++)
     {
         const char *dot = strrchr(tmp[i].name, '.');
 

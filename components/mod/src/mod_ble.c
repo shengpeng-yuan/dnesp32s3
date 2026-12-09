@@ -144,6 +144,21 @@ static int ble_rx_access(uint16_t conn_handle, uint16_t attr_handle,
     return 0;
 }
 
+static int ble_tx_access(uint16_t conn_handle, uint16_t attr_handle,
+                         struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)conn_handle;
+    (void)attr_handle;
+    (void)arg;
+
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR)
+    {
+        return 0;
+    }
+
+    return BLE_ATT_ERR_UNLIKELY;
+}
+
 static const struct ble_gatt_svc_def s_gatt_svcs[] = {
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
@@ -156,8 +171,8 @@ static const struct ble_gatt_svc_def s_gatt_svcs[] = {
             },
             {
                 .uuid = &s_tx_uuid.u,
-                .access_cb = NULL,
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .access_cb = ble_tx_access,
+                .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_READ,
                 .val_handle = &s_tx_handle,
             },
             { 0 },
@@ -273,8 +288,21 @@ void mod_ble_init(void)
     ble_svc_gap_init();
     ble_svc_gatt_init();
 
-    ble_gatts_count_cfg(s_gatt_svcs);
-    ble_gatts_add_svcs(s_gatt_svcs);
+    int rc = ble_gatts_count_cfg(s_gatt_svcs);
+
+    if (rc != 0)
+    {
+        ESP_LOGE(BLE_TAG, "count_cfg failed: %d", rc);
+        return;
+    }
+
+    rc = ble_gatts_add_svcs(s_gatt_svcs);
+
+    if (rc != 0)
+    {
+        ESP_LOGE(BLE_TAG, "add_svcs failed: %d", rc);
+        return;
+    }
 
     ble_svc_gap_device_name_set(BLE_NAME);
 

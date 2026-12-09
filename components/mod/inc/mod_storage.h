@@ -11,7 +11,7 @@
 
 #define MOD_FILE_NAME_LEN   64
 #define MOD_FILE_PATH_LEN   96
-#define MOD_FILE_MAX_NUM    64
+#define MOD_FILE_MAX_NUM    16
 
 typedef struct
 {

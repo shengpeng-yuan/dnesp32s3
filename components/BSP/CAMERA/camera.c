@@ -122,19 +122,20 @@ void camera_show(uint16_t x, uint16_t y)
 
     lcd_set_window(x, y, x + fb->width - 1, y + fb->height - 1);
 
-    /* lcd_buf存储摄像头整一帧RGB数据 */
-    for (j = 0; j < fb->width * fb->height; j++)
+    /* 分块拷贝到内部缓冲区后再发送，避免 lcd_buf 溢出 */
+    uint32_t total = (uint32_t)fb->width * fb->height * 2;
+
+    for (uint32_t off = 0; off < total; off += LCD_BUF_SIZE)
     {
-        lcd_buf[2 * j] = (fb->buf[2 * i]) ;
-        lcd_buf[2 * j + 1] =  (fb->buf[2 * i + 1]);
-        i ++;
-    }
-    
-    /* 例如：96*96*2/1536 = 12;分12次发送RGB数据 */
-    for(j = 0; j < (fb->width * fb->height * 2 / LCD_BUF_SIZE); j++)
-    {
-        /* &lcd_buf[j * LCD_BUF_SIZE] 偏移地址发送数据 */
-        lcd_write_data(&lcd_buf[j * LCD_BUF_SIZE] , LCD_BUF_SIZE);
+        uint32_t n = total - off;
+
+        if (n > LCD_BUF_SIZE)
+        {
+            n = LCD_BUF_SIZE;
+        }
+
+        memcpy(lcd_buf, fb->buf + off, n);
+        lcd_write_data(lcd_buf, n);
     }
 err:
     esp_camera_fb_return(fb);

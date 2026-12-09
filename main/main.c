@@ -22,6 +22,7 @@
 #include "mod_storage.h"
 #include "mod_audio.h"
 #include "mod_input.h"
+#include "mod_sensor.h"
 #include "mod_ui.h"
 
 i2c_obj_t i2c0_master;
@@ -82,5 +83,6 @@ void app_main(void)
     /* 音频引擎、按键、界面 */
     mod_audio_init();
     mod_input_init();
+    mod_sensor_init();
     mod_ui_init();
 }

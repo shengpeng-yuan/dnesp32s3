@@ -3,6 +3,7 @@
 #include "mod_audio.h"
 #include "mod_storage.h"
 #include "mod_settings.h"
+#include "mod_sensor.h"
 
 #include "lcd.h"
 #include "xl9555.h"
@@ -786,6 +787,24 @@ static void ui_play_next(int delta)
     }
 }
 
+static void ui_on_shake(void)
+{
+    if (!mod_settings_get()->shake_next)
+    {
+        return;
+    }
+
+    if (mod_audio_state() == MOD_AUDIO_PLAYING || mod_audio_state() == MOD_AUDIO_PAUSED)
+    {
+        ui_play_next(1);
+
+        if (s_page == PAGE_PLAYER)
+        {
+            ui_render_page();
+        }
+    }
+}
+
 static void ui_volume_step(int delta)
 {
     int vol = (int)mod_audio_volume() + delta;
@@ -1083,6 +1102,7 @@ static void ui_task(void *arg)
     {
         if (mod_input_get(&evt, 0))
         {
+            mod_sensor_beep(15);
             ui_handle_key(&evt);
         }
 
@@ -1141,6 +1161,8 @@ void mod_ui_init(void)
 
     lv_scr_load(s_scr);
     ui_goto(PAGE_MENU);
+
+    mod_sensor_set_shake_cb(ui_on_shake);
 
     xTaskCreate(ui_task, "mod_ui", 6144, NULL, 3, NULL);
 }

@@ -989,6 +989,17 @@ static void ui_volume_step(int delta)
 
 static void ui_toggle_playback(void)
 {
+    /* 录音过程中不允许启动播放，避免打断录音文件 */
+    if (mod_audio_state() == MOD_AUDIO_RECORDING)
+    {
+        return;
+    }
+
+    if (mod_usb_active())
+    {
+        return;
+    }
+
     if (mod_audio_state() == MOD_AUDIO_PLAYING || mod_audio_state() == MOD_AUDIO_PAUSED)
     {
         mod_audio_pause_resume();
@@ -1065,6 +1076,13 @@ static void ui_handle_list_move(int delta)
 
 static void ui_handle_key(const mod_key_evt_t *evt)
 {
+    /* BOOT 键全局作为播放/暂停（USB 模式除外） */
+    if (evt->type == MOD_KEY_EVT_SHORT && evt->key == MOD_KEY_PLAY && s_page != PAGE_USB)
+    {
+        ui_toggle_playback();
+        return;
+    }
+
     switch (s_page)
     {
         case PAGE_MENU:
@@ -1072,7 +1090,6 @@ static void ui_handle_key(const mod_key_evt_t *evt)
             {
                 if (evt->key == MOD_KEY_UP)     ui_handle_list_move(-1);
                 if (evt->key == MOD_KEY_DOWN)   ui_handle_list_move(1);
-                if (evt->key == MOD_KEY_PLAY)   ui_toggle_playback();
 
                 if (evt->key == MOD_KEY_OK)
                 {
@@ -1093,10 +1110,6 @@ static void ui_handle_key(const mod_key_evt_t *evt)
                     }
                 }
             }
-            else if (evt->key == MOD_KEY_PLAY)
-            {
-                ui_toggle_playback();
-            }
             break;
 
         case PAGE_MUSIC:
@@ -1111,7 +1124,6 @@ static void ui_handle_key(const mod_key_evt_t *evt)
                     ui_goto(PAGE_PLAYER);
                 }
 
-                if (evt->key == MOD_KEY_PLAY)   ui_toggle_playback();
                 if (evt->key == MOD_KEY_BACK)   ui_goto(PAGE_MENU);
             }
             break;
@@ -1119,7 +1131,7 @@ static void ui_handle_key(const mod_key_evt_t *evt)
         case PAGE_PLAYER:
             if (evt->type == MOD_KEY_EVT_SHORT)
             {
-                if (evt->key == MOD_KEY_OK || evt->key == MOD_KEY_PLAY)
+                if (evt->key == MOD_KEY_OK)
                 {
                     mod_audio_pause_resume();
                     ui_render_page();
@@ -1149,7 +1161,7 @@ static void ui_handle_key(const mod_key_evt_t *evt)
         case PAGE_RECORDER:
             if (evt->type == MOD_KEY_EVT_SHORT)
             {
-                if (evt->key == MOD_KEY_OK || evt->key == MOD_KEY_PLAY)
+                if (evt->key == MOD_KEY_OK)
                 {
                     if (mod_audio_state() == MOD_AUDIO_RECORDING)
                     {

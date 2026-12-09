@@ -42,11 +42,15 @@ static void input_task(void *arg)
 
     while (1)
     {
-        /* KEY0~KEY3 挂在 XL9555 上，低电平有效；BOOT 在 GPIO0，低电平有效 */
-        now[MOD_KEY_UP]   = (xl9555_pin_read(KEY0_IO) == 0);
+        /* 板载按键布局：
+         * KEY3 -> UP      KEY1 -> DOWN     KEY0 -> OK
+         * KEY2 -> BACK    BOOT -> PLAY
+         * 全部低电平有效
+         */
+        now[MOD_KEY_UP]   = (xl9555_pin_read(KEY3_IO) == 0);
         now[MOD_KEY_DOWN] = (xl9555_pin_read(KEY1_IO) == 0);
-        now[MOD_KEY_OK]   = (xl9555_pin_read(KEY2_IO) == 0);
-        now[MOD_KEY_BACK] = (xl9555_pin_read(KEY3_IO) == 0);
+        now[MOD_KEY_OK]   = (xl9555_pin_read(KEY0_IO) == 0);
+        now[MOD_KEY_BACK] = (xl9555_pin_read(KEY2_IO) == 0);
         now[MOD_KEY_PLAY] = (gpio_get_level(BOOT_GPIO_PIN) == 0);
 
         for (int i = 0; i < MOD_KEY_MAX; i++)

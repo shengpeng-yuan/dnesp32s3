@@ -23,6 +23,8 @@
 #include "mod_audio.h"
 #include "mod_input.h"
 #include "mod_sensor.h"
+#include "mod_net.h"
+#include "mod_ble.h"
 #include "mod_ui.h"
 
 i2c_obj_t i2c0_master;
@@ -80,9 +82,13 @@ void app_main(void)
         vTaskDelay(1000);
     }
 
-    /* 音频引擎、按键、界面 */
+    /* 音频引擎、按键、传感器、网络 */
     mod_audio_init();
     mod_input_init();
     mod_sensor_init();
+    mod_net_init();
+    mod_ble_init();
+
+    /* 界面最后启动，确保远程控制队列已就绪 */
     mod_ui_init();
 }

@@ -8,6 +8,13 @@ set(requires
     driver
     fatfs
     esp_timer
+    nvs_flash
+    esp_wifi
+    esp_event
+    esp_netif
+    esp_http_server
+    bt
+    lwip
     BSP
     LVGL)
 

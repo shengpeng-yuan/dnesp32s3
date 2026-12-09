@@ -5,10 +5,15 @@
 #include "mod_settings.h"
 #include "mod_sensor.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+
 #include "lcd.h"
 #include "xl9555.h"
 #include "esp_rtc.h"
 #include "ap3216c.h"
+#include "mod_net.h"
+#include "mod_ble.h"
 
 #include "lvgl.h"
 #include "esp_timer.h"
@@ -38,6 +43,7 @@ typedef enum
     PAGE_RECLIST,
     PAGE_SETTINGS,
     PAGE_PHOTO,
+    PAGE_NET,
     PAGE_ABOUT,
 } ui_page_t;
 
@@ -86,6 +92,14 @@ static lv_obj_t *s_active_list = NULL;
 static int *s_active_sel = NULL;
 
 static bool s_settings_dirty = false;
+
+typedef struct
+{
+    mod_ui_rc_t cmd;
+    char        name[MOD_FILE_NAME_LEN];
+} ui_rc_msg_t;
+
+static QueueHandle_t s_rc_queue = NULL;
 
 /* ------------------------------------------------------------------ */
 /* 颜色与主题                                                          */
@@ -210,7 +224,8 @@ static void ui_status_refresh(void)
         case PAGE_RECLIST:  title = "录音文件"; break;
         case PAGE_SETTINGS: title = "设置"; break;
         case PAGE_PHOTO:    title = "相册"; break;
-        case PAGE_ABOUT:    title = "关于"; break;
+        case PAGE_NET:      title = "无线连接"; break;
+        case PAGE_ABOUT:    title = "关于本机"; break;
     }
 
     lv_label_set_text(s_title_label, title);
@@ -322,6 +337,7 @@ static const char *s_menu_items[] = {
     "音乐播放",
     "录音笔",
     "相册 / 拍照",
+    "无线连接",
     "设置",
     "关于本机",
 };
@@ -650,6 +666,32 @@ static void page_photo_build(void)
     lv_obj_center(label);
 }
 
+static void page_net_build(void)
+{
+    char buf[320];
+
+    lv_obj_t *card = lv_obj_create(s_content);
+    lv_obj_set_size(card, UI_SCR_W - 16, UI_CONTENT_H - 16);
+    lv_obj_set_pos(card, 8, 8);
+    ui_style_card(card);
+
+    snprintf(buf, sizeof(buf),
+             "WiFi: %s\nIP: %s\nAP: %s  密码: 12345678\n"
+             "浏览器打开: http://%s/\n\n"
+             "BLE 名称: %s\n"
+             "手机 BLE 串口可发送命令:\n"
+             "pp / next / prev / vol+ / vol- / rec",
+             mod_net_sta_connected() ? "已连接路由器" : "热点模式",
+             mod_net_ip(),
+             mod_net_ap_ssid(),
+             mod_net_ip(),
+             mod_ble_name());
+
+    lv_obj_t *label = ui_label_create(card, buf);
+    lv_obj_set_width(label, UI_SCR_W - 40);
+    lv_obj_set_style_text_line_space(label, 3, 0);
+}
+
 static void page_about_build(void)
 {
     lv_obj_t *card = lv_obj_create(s_content);
@@ -701,6 +743,7 @@ static void ui_render_page(void)
         case PAGE_RECLIST:  page_reclist_build(); break;
         case PAGE_SETTINGS: page_settings_build(); break;
         case PAGE_PHOTO:    page_photo_build(); break;
+        case PAGE_NET:      page_net_build(); break;
         case PAGE_ABOUT:    page_about_build(); break;
         default:            break;
     }
@@ -919,7 +962,8 @@ static void ui_handle_key(const mod_key_evt_t *evt)
                         case 0: ui_goto(PAGE_MUSIC); break;
                         case 1: ui_goto(PAGE_RECORDER); break;
                         case 2: ui_goto(PAGE_PHOTO); break;
-                        case 3: ui_goto(PAGE_SETTINGS); break;
+                        case 3: ui_goto(PAGE_NET); break;
+                        case 4: ui_goto(PAGE_SETTINGS); break;
                         default: ui_goto(PAGE_ABOUT); break;
                     }
                 }
@@ -1044,6 +1088,7 @@ static void ui_handle_key(const mod_key_evt_t *evt)
             break;
 
         case PAGE_PHOTO:
+        case PAGE_NET:
         case PAGE_ABOUT:
             if (evt->type == MOD_KEY_EVT_SHORT && evt->key == MOD_KEY_BACK)
             {
@@ -1093,9 +1138,75 @@ static void ui_periodic_refresh(void)
     }
 }
 
+static void ui_handle_remote(const ui_rc_msg_t *msg)
+{
+    switch (msg->cmd)
+    {
+        case MOD_UI_RC_PLAY_PAUSE:
+            ui_toggle_playback();
+            break;
+
+        case MOD_UI_RC_NEXT:
+            ui_play_next(1);
+            break;
+
+        case MOD_UI_RC_PREV:
+            ui_play_next(-1);
+            break;
+
+        case MOD_UI_RC_VOL_UP:
+            ui_volume_step(2);
+            break;
+
+        case MOD_UI_RC_VOL_DOWN:
+            ui_volume_step(-2);
+            break;
+
+        case MOD_UI_RC_REC_TOGGLE:
+            if (mod_audio_state() == MOD_AUDIO_RECORDING)
+            {
+                mod_audio_record_stop();
+                s_rec_num = 0;
+            }
+            else if (mod_audio_state() == MOD_AUDIO_IDLE)
+            {
+                mod_audio_record_start();
+            }
+
+            if (s_page == PAGE_RECORDER)
+            {
+                ui_render_page();
+            }
+            break;
+
+        case MOD_UI_RC_PLAY_FILE:
+            music_rescan();
+
+            for (int i = 0; i < s_music_num; i++)
+            {
+                if (strcmp(s_music[i].name, msg->name) == 0)
+                {
+                    ui_play_music_index(i);
+                    ui_goto(PAGE_PLAYER);
+                    break;
+                }
+            }
+            break;
+
+        default:
+            break;
+    }
+
+    if (s_page == PAGE_PLAYER)
+    {
+        player_refresh();
+    }
+}
+
 static void ui_task(void *arg)
 {
     mod_key_evt_t evt;
+    ui_rc_msg_t rc;
     int64_t last_refresh = 0;
 
     while (1)
@@ -1104,6 +1215,11 @@ static void ui_task(void *arg)
         {
             mod_sensor_beep(15);
             ui_handle_key(&evt);
+        }
+
+        while (xQueueReceive(s_rc_queue, &rc, 0) == pdTRUE)
+        {
+            ui_handle_remote(&rc);
         }
 
         lv_timer_handler();
@@ -1164,5 +1280,38 @@ void mod_ui_init(void)
 
     mod_sensor_set_shake_cb(ui_on_shake);
 
+    s_rc_queue = xQueueCreate(8, sizeof(ui_rc_msg_t));
+
     xTaskCreate(ui_task, "mod_ui", 6144, NULL, 3, NULL);
+}
+
+bool mod_ui_remote(mod_ui_rc_t cmd)
+{
+    ui_rc_msg_t msg;
+
+    if (s_rc_queue == NULL)
+    {
+        return false;
+    }
+
+    memset(&msg, 0, sizeof(msg));
+    msg.cmd = cmd;
+
+    return xQueueSend(s_rc_queue, &msg, 0) == pdTRUE;
+}
+
+bool mod_ui_remote_play(const char *file_name)
+{
+    ui_rc_msg_t msg;
+
+    if (s_rc_queue == NULL || file_name == NULL)
+    {
+        return false;
+    }
+
+    memset(&msg, 0, sizeof(msg));
+    msg.cmd = MOD_UI_RC_PLAY_FILE;
+    strncpy(msg.name, file_name, MOD_FILE_NAME_LEN - 1);
+
+    return xQueueSend(s_rc_queue, &msg, 0) == pdTRUE;
 }

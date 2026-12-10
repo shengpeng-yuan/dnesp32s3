@@ -428,7 +428,6 @@ static void page_menu_build(void)
     s_active_list = list;
     s_active_sel = &s_menu_sel;
     list_highlight(list, s_menu_sel);
-    ui_hint_line("UP/DOWN Select   OK Enter   BOOT Play");
 }
 
 /* ------------------------------------------------------------------ */
@@ -464,8 +463,6 @@ static void page_music_build(void)
             ui_safe_text(disp, sizeof(disp), s_music[i].name);
             ui_list_add_row(list, disp);
         }
-
-        ui_hint_line("UP/DOWN Select   OK Play   BACK Return");
     }
 
     s_active_list = list;
@@ -553,8 +550,6 @@ static void page_player_build(void)
     lv_label_set_text_fmt(vol, "Vol %d", mod_audio_volume());
     lv_obj_set_pos(vol, 136, 108);
 
-    ui_hint_line("OK Play/Pause   UP/DOWN Track   Hold Vol");
-
     player_refresh();
 }
 
@@ -615,8 +610,6 @@ static void page_recorder_build(void)
     lv_obj_set_style_text_color(s_rec_file, col_dim(), 0);
     lv_obj_align(s_rec_file, LV_ALIGN_BOTTOM_MID, 0, 0);
 
-    ui_hint_line("OK Start/Stop   BACK Return");
-
     recorder_refresh();
 }
 
@@ -648,8 +641,6 @@ static void page_reclist_build(void)
             ui_safe_text(disp, sizeof(disp), s_rec[i].name);
             ui_list_add_row(list, disp);
         }
-
-        ui_hint_line("OK Play   Hold OK Delete   BACK Return");
     }
 
     s_active_list = list;
@@ -745,7 +736,6 @@ static void page_settings_build(void)
     s_active_list = list;
     s_active_sel = &s_set_sel;
     list_highlight(list, s_set_sel);
-    ui_hint_line("UP/DOWN Select   OK Change   BACK Return");
 }
 
 /* ------------------------------------------------------------------ */
@@ -844,7 +834,6 @@ static void page_photo_build(void)
     s_active_list = list;
     s_active_sel = &s_photo_sel;
     list_highlight(list, s_photo_sel);
-    ui_hint_line("OK Shoot/View   UP/DOWN Select   BACK Return");
 }
 
 static void page_net_build(void)
@@ -887,13 +876,13 @@ static void usb_refresh_status(void)
     if (s_usb_running && mod_uac_active())
     {
         lv_label_set_text_fmt(s_usb_status,
-                              "USB Sound Card\n\n%s\n\nPlay audio on PC\n\nPress BACK to exit",
+                              "USB Sound Card\n\n%s\n\nPlay audio on PC",
                               mod_uac_mounted() ? "Connected" : "Waiting for PC");
         return;
     }
 
     lv_label_set_text_fmt(s_usb_status,
-                          "USB %s\n\nOpen the USB drive on PC\n\nPress BACK to exit\nand remount SD card",
+                          "USB %s\n\nOpen the USB drive on PC\n\nSD card is remounted\nwhen leaving this page",
                           mod_usb_mounted() ? "Connected" : "Waiting");
 }
 
@@ -923,7 +912,6 @@ static void page_usb_build(void)
     s_active_list = list;
     s_active_sel = &s_usb_mode_sel;
     list_highlight(list, s_usb_mode_sel);
-    ui_hint_line("UP/DOWN Select   OK Enter   BACK Return");
 }
 
 static void page_about_build(void)
@@ -940,7 +928,7 @@ static void page_about_build(void)
                                       "Audio: ES8388 + I2S\n"
                                       "Storage: TF card (FATFS)\n"
                                       "GUI: LVGL 8.3\n"
-                                      "Keys: KEY0-3 + BOOT");
+                                      "USB: Mass Storage + UAC1");
     lv_obj_set_style_text_line_space(label, 4, 0);
     lv_obj_center(label);
 }

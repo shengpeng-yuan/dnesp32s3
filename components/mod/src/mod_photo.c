@@ -75,8 +75,11 @@ static bool photo_cam_init(void)
 
 bool mod_photo_capture(const char *path)
 {
+    ESP_LOGI(PHOTO_TAG, "capture -> %s", path);
+
     if (!photo_cam_init())
     {
+        ESP_LOGE(PHOTO_TAG, "camera init failed");
         return false;
     }
 
@@ -84,19 +87,30 @@ bool mod_photo_capture(const char *path)
 
     if (fb == NULL)
     {
+        ESP_LOGE(PHOTO_TAG, "fb_get failed");
         return false;
     }
 
+    ESP_LOGI(PHOTO_TAG, "fb %ux%u len=%u fmt=%d",
+             (unsigned)fb->width, (unsigned)fb->height, (unsigned)fb->len, (int)fb->format);
+
     bool ok = false;
     FIL file;
+    FRESULT res = f_open(&file, path, FA_CREATE_ALWAYS | FA_WRITE);
 
-    if (f_open(&file, path, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK)
+    if (res == FR_OK)
     {
         UINT bw = 0;
 
-        if (f_write(&file, fb->buf, fb->len, &bw) == FR_OK && bw == fb->len)
+        res = f_write(&file, fb->buf, fb->len, &bw);
+
+        if (res == FR_OK && bw == fb->len)
         {
             ok = true;
+        }
+        else
+        {
+            ESP_LOGE(PHOTO_TAG, "write %u/%u res=%d", (unsigned)bw, (unsigned)fb->len, (int)res);
         }
 
         f_close(&file);
@@ -106,15 +120,24 @@ bool mod_photo_capture(const char *path)
             f_unlink(path);
         }
     }
+    else
+    {
+        ESP_LOGE(PHOTO_TAG, "open for write failed: %d", (int)res);
+    }
 
     esp_camera_fb_return(fb);
+
+    ESP_LOGI(PHOTO_TAG, "capture %s", ok ? "ok" : "failed");
+
     return ok;
 }
 
 typedef struct
 {
-    FIL  file;
-    bool valid;
+    FIL     file;
+    bool    valid;
+    FSIZE_t pos;
+    FSIZE_t size;
 } jpg_ctx_t;
 
 static size_t jpg_reader(void *arg, size_t index, uint8_t *buf, size_t len)
@@ -122,15 +145,42 @@ static size_t jpg_reader(void *arg, size_t index, uint8_t *buf, size_t len)
     jpg_ctx_t *ctx = (jpg_ctx_t *)arg;
     UINT br = 0;
 
-    if (!ctx->valid || f_lseek(&ctx->file, index) != FR_OK)
+    /* buf == NULL 表示"跳过这段数据"（跳过不处理的 JPEG 段），
+     * 只需报告已跳过 len 字节；返回 0 会被上层判为读取失败。
+     * 不更新 pos，下次真正读时会按 index 重新定位。 */
+    if (buf == NULL)
+    {
+        return len;
+    }
+
+    if (!ctx->valid || len == 0)
     {
         return 0;
     }
 
-    if (f_read(&ctx->file, buf, len, &br) != FR_OK)
+    if ((FSIZE_t)index != ctx->pos)
     {
+        if (f_lseek(&ctx->file, index) != FR_OK)
+        {
+            ESP_LOGE(PHOTO_TAG, "lseek %u failed (size=%u)",
+                     (unsigned)index, (unsigned)ctx->size);
+            return 0;
+        }
+
+        ctx->pos = (FSIZE_t)index;
+    }
+
+    FRESULT res = f_read(&ctx->file, buf, len, &br);
+
+    if (res != FR_OK || br == 0)
+    {
+        ESP_LOGE(PHOTO_TAG, "read %u/%u res=%d got %u (size=%u,pos=%u)",
+                 (unsigned)index, (unsigned)len, (int)res, (unsigned)br,
+                 (unsigned)ctx->size, (unsigned)ctx->pos);
         return 0;
     }
+
+    ctx->pos += br;
 
     return br;
 }
@@ -139,7 +189,14 @@ static bool jpg_writer(void *arg, uint16_t x, uint16_t y, uint16_t w, uint16_t h
 {
     (void)arg;
 
-    if (s_frame == NULL || x >= PHOTO_W || y >= PHOTO_H)
+    /* esp_jpg_decode 会在解码开始/结束各回调一次，此时 data 为 NULL（只表示开始/结束），
+     * 不能当成像素数据处理，否则会访问空指针直接崩溃 */
+    if (data == NULL || s_frame == NULL)
+    {
+        return true;
+    }
+
+    if (x >= PHOTO_W || y >= PHOTO_H)
     {
         return true;
     }
@@ -149,8 +206,20 @@ static bool jpg_writer(void *arg, uint16_t x, uint16_t y, uint16_t w, uint16_t h
 
     for (uint16_t row = 0; row < copy_h; row++)
     {
-        uint8_t *dst = (uint8_t *)(s_frame + (y + row) * PHOTO_W + x);
-        memcpy(dst, data + (uint32_t)row * w * 2, (size_t)copy_w * 2);
+        /* tjpgd 输出的是 RGB888（每像素 3 字节），需要转成 LCD 的 RGB565；
+         * 摄像头安装方向与屏幕相反，这里按行做上下翻转 */
+        const uint8_t *src = data + (uint32_t)row * w * 3;
+        uint16_t *dst = s_frame + (uint32_t)(PHOTO_H - 1 - (y + row)) * PHOTO_W + x;
+
+        for (uint16_t col = 0; col < copy_w; col++)
+        {
+            uint16_t r = src[0];
+            uint16_t g = src[1];
+            uint16_t b = src[2];
+
+            dst[col] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+            src += 3;
+        }
     }
 
     return true;
@@ -176,7 +245,9 @@ esp_err_t mod_photo_display_jpg(const char *path)
     }
 
     ctx.valid = true;
-    size_t size = f_size(&ctx.file);
+    ctx.pos = 0;
+    ctx.size = f_size(&ctx.file);
+    size_t size = (size_t)ctx.size;
 
     memset(s_frame, 0, PHOTO_W * PHOTO_H * sizeof(uint16_t));
 
@@ -185,6 +256,7 @@ esp_err_t mod_photo_display_jpg(const char *path)
 
     if (err != ESP_OK)
     {
+        ESP_LOGE(PHOTO_TAG, "decode failed: %d (%s)", (int)err, path);
         return err;
     }
 

@@ -33,7 +33,7 @@ LV_FONT_DECLARE(lv_font_montserrat_18);
 #define UI_TAG              "mod_ui"
 #define UI_SCR_W            320
 #define UI_SCR_H            240
-#define UI_STATUS_H         26
+#define UI_STATUS_H         28
 #define UI_CONTENT_H        (UI_SCR_H - UI_STATUS_H)
 #define UI_LINE_H           34
 
@@ -76,7 +76,7 @@ static int s_music_num = 0;
 static mod_file_t s_rec[MOD_FILE_MAX_NUM];
 static int s_rec_num = 0;
 
-static mod_file_t s_photo_files[8];
+static mod_file_t s_photo_files[32];
 static int s_photo_count = 0;
 static int s_photo_sel = 0;
 static bool s_photo_viewing = false;
@@ -224,6 +224,13 @@ static void ui_disp_init(void)
 /* 状态栏                                                              */
 /* ------------------------------------------------------------------ */
 
+/* 状态栏文本/主题缓存：只在内容真正变化时才刷控件，
+ * 否则每 500ms 重设一次会让整条状态栏反复重绘（SPI 屏看着就是闪烁） */
+static int  s_status_theme = -1;
+static char s_status_title[24] = {0};
+static char s_status_time[8] = {0};
+static char s_status_vol[8] = {0};
+
 static void ui_status_refresh(void)
 {
     if (s_status == NULL)
@@ -231,20 +238,40 @@ static void ui_status_refresh(void)
         return;
     }
 
-    lv_obj_set_style_bg_color(s_status, col_card(), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_color(s_title_label, col_text(), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_color(s_time_label, col_dim(), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_color(s_vol_label, col_dim(), LV_PART_MAIN | LV_STATE_DEFAULT);
+    char buf[24];
+    uint8_t theme = mod_settings_get()->theme;
+
+    if (s_status_theme != (int)theme)
+    {
+        s_status_theme = (int)theme;
+        lv_obj_set_style_bg_color(s_status, col_card(), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_text_color(s_title_label, col_text(), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_text_color(s_time_label, col_dim(), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_text_color(s_vol_label, col_dim(), LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
 
     rtc_get_time();
-    lv_label_set_text_fmt(s_time_label, "%02d:%02d", calendar.hour, calendar.min);
-    lv_label_set_text_fmt(s_vol_label, "V%d", mod_audio_volume());
+    snprintf(buf, sizeof(buf), "%02d:%02d", calendar.hour, calendar.min);
+
+    if (strcmp(buf, s_status_time) != 0)
+    {
+        memcpy(s_status_time, buf, sizeof(s_status_time));
+        lv_label_set_text(s_time_label, buf);
+    }
+
+    snprintf(buf, sizeof(buf), "V%d", mod_audio_volume());
+
+    if (strcmp(buf, s_status_vol) != 0)
+    {
+        memcpy(s_status_vol, buf, sizeof(s_status_vol));
+        lv_label_set_text(s_vol_label, buf);
+    }
 
     const char *title = "";
 
     switch (s_page)
     {
-        case PAGE_MENU:     title = "ESP32-S3 Music Player"; break;
+        case PAGE_MENU:     title = "Music Player"; break;
         case PAGE_MUSIC:    title = "Music"; break;
         case PAGE_PLAYER:   title = "Now Playing"; break;
         case PAGE_RECORDER: title = "Recorder"; break;
@@ -256,7 +283,11 @@ static void ui_status_refresh(void)
         case PAGE_ABOUT:    title = "About"; break;
     }
 
-    lv_label_set_text(s_title_label, title);
+    if (strcmp(title, s_status_title) != 0)
+    {
+        snprintf(s_status_title, sizeof(s_status_title), "%s", title);
+        lv_label_set_text(s_title_label, title);
+    }
 }
 
 static void ui_status_create(void)
@@ -276,11 +307,25 @@ static void ui_status_create(void)
     s_title_label = ui_label_create(s_status, "");
     lv_obj_align(s_title_label, LV_ALIGN_LEFT_MID, 0, 0);
 
-    s_vol_label = ui_label_create(s_status, "");
-    lv_obj_align(s_vol_label, LV_ALIGN_RIGHT_MID, -46, 0);
-
-    s_time_label = ui_label_create(s_status, "");
+    /* 时间/音量都用固定宽度 + 右对齐 + 固定间距，避免文字宽度变化后互相压住；
+     * 长文本模式用 CLIP，宽度不够时裁剪而不是折成两行 */
+    s_time_label = ui_label_create(s_status, "00:00");
+    lv_label_set_long_mode(s_time_label, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(s_time_label, 54);
+    lv_obj_set_style_text_align(s_time_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(s_time_label, LV_ALIGN_RIGHT_MID, 0, 0);
+
+    s_vol_label = ui_label_create(s_status, "");
+    lv_label_set_long_mode(s_vol_label, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(s_vol_label, 44);
+    lv_obj_set_style_text_align(s_vol_label, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(s_vol_label, LV_ALIGN_RIGHT_MID, -66, 0);
+
+    /* 控件重建后让下一次刷新重新写入文本 */
+    s_status_theme = -1;
+    s_status_title[0] = '\0';
+    s_status_time[0] = '\0';
+    s_status_vol[0] = '\0';
 
     s_content = lv_obj_create(s_scr);
     lv_obj_set_size(s_content, UI_SCR_W, UI_CONTENT_H);
@@ -709,7 +754,7 @@ static void page_settings_build(void)
 
 static void photo_scan(void)
 {
-    mod_file_t tmp[16];
+    static mod_file_t tmp[16];
     int n;
 
     s_photo_count = 0;
@@ -736,6 +781,15 @@ static void photo_scan(void)
         {
             s_photo_files[s_photo_count++] = tmp[i];
         }
+    }
+
+    /* FAT 目录按写入顺序返回，反转后最新拍的照片排在最前面 */
+    for (int i = 0, j = s_photo_count - 1; i < j; i++, j--)
+    {
+        static mod_file_t swap;
+        swap = s_photo_files[i];
+        s_photo_files[i] = s_photo_files[j];
+        s_photo_files[j] = swap;
     }
 }
 
@@ -1616,7 +1670,7 @@ void mod_ui_init(void)
 
     s_rc_queue = xQueueCreate(8, sizeof(ui_rc_msg_t));
 
-    xTaskCreate(ui_task, "mod_ui", 8192, NULL, 3, NULL);
+    xTaskCreate(ui_task, "mod_ui", 12288, NULL, 3, NULL);
 }
 
 bool mod_ui_remote(mod_ui_rc_t cmd)

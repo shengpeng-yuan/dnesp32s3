@@ -10,6 +10,7 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "host/ble_hs.h"
+#include "host/ble_store.h"
 #include "host/util/util.h"
 #include "host/ble_hs_mbuf.h"
 #include "os/os_mbuf.h"
@@ -17,6 +18,9 @@
 #include "services/gatt/ble_svc_gatt.h"
 
 #include "esp_log.h"
+
+/* IDF 的 NimBLE 公共头里没有这个函数的原型（示例里都是手写声明） */
+void ble_store_config_init(void);
 
 #define BLE_TAG         "mod_ble"
 #define BLE_NAME        "ESP32S3-MusicBox"
@@ -251,6 +255,27 @@ static int ble_gap_event_cb(struct ble_gap_event *event, void *arg)
             ble_advertise();
             break;
 
+        case BLE_GAP_EVENT_ENC_CHANGE:
+            ESP_LOGI(BLE_TAG, "encryption change, status=%d", event->enc_change.status);
+            break;
+
+        case BLE_GAP_EVENT_REPEAT_PAIRING:
+        {
+            /* 手机端删掉旧绑定后重新配对时会走到这里：删掉旧密钥再让对方重试 */
+            struct ble_gap_conn_desc desc;
+
+            if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0)
+            {
+                ble_store_util_delete_peer(&desc.peer_id_addr);
+            }
+
+            return BLE_GAP_REPEAT_PAIRING_RETRY;
+        }
+
+        case BLE_GAP_EVENT_MTU:
+            ESP_LOGI(BLE_TAG, "mtu update: %d", event->mtu.value);
+            break;
+
         default:
             break;
     }
@@ -306,8 +331,19 @@ void mod_ble_init(void)
 
     ble_svc_gap_device_name_set(BLE_NAME);
 
+    /* 安全/配对配置：Just Works + 绑定，密钥存到 NVS。
+     * 不配置这些时手机从系统设置里配对会直接失败（NimBLE 没有密钥存储） */
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+
     ble_hs_cfg.sync_cb = ble_on_sync;
     ble_hs_cfg.reset_cb = ble_on_reset;
+
+    ble_store_config_init();
 
     nimble_port_freertos_init(ble_host_task);
 

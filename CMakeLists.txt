@@ -13,7 +13,7 @@ set(TUSB_UAC_DEFS
     CFG_TUD_AUDIO=1
     CFG_TUD_AUDIO_ENABLE_EP_OUT=1
     CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX=192
-    CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ=1024)
+    CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ=4096)
 
 foreach(uac_tgt __idf_espressif__tinyusb __idf_espressif__esp_tinyusb __idf_mod)
     if(TARGET ${uac_tgt})

@@ -5,8 +5,8 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 
-/* 逻辑按键定义：
- * KEY0 -> UP   KEY1 -> DOWN   KEY2 -> OK   KEY3 -> BACK   BOOT -> PLAY
+/* 逻辑按键定义（物理映射见 mod_input.c）：
+ * KEY3 -> UP   KEY1 -> DOWN   KEY0 -> OK   KEY2 -> BACK   BOOT -> PLAY
  */
 typedef enum
 {
